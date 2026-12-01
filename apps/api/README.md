@@ -99,7 +99,7 @@ The response is `{ "items": [{ "personId": "<guid>", "firstName": "Alex", "lastN
 
 Application owns validation, cursor handling and the narrow read port. Infrastructure filters, orders and projects in SQL, fetching at most `limit + 1` rows without OFFSET. Ordering and keyset comparisons both use PostgreSQL `lower(last name) COLLATE "C"`, `lower(first name) COLLATE "C"`, then Person ID. Cursor keys normally carry the database-normalized position; unusually long persisted names use a bounded Person-ID reference resolved within the same SQL query. If that referenced Person is removed between requests, continuation ends. Names remain unchanged in responses, and equal names remain distinct candidates with separate internal `personId` values; selection does not verify identity.
 
-This route shares the existing trusted-loopback Development-only management mapping and exact-origin CORS policy. No candidate route exists in Staging/Production. It introduces no schema, public directory, account/guardian lookup, Team/Profile fields or frontend client changes. Unit/HTTP tests cover bounds, cursor round trips, minimal projection, Swagger and exposure; intercepted Npgsql tests verify SQL filtering/ordering/bounds, and opt-in PostgreSQL tests verify literal matching and keyset pages, including equal names and long names.
+This route supplies the existing-Person picker in the [local web workspace](../web/README.md#add-player-smoke-check). It shares the trusted-loopback Development-only management mapping and exact-origin CORS policy. Unit and HTTP tests cover bounds, cursor round trips, minimal projection, Swagger and exposure. Intercepted Npgsql tests verify SQL filtering, ordering and bounds, and opt-in PostgreSQL tests verify literal matching and keyset pages, including equal names and long names.
 
 ## AddPlayerToRoster application use case
 
@@ -349,9 +349,9 @@ A separate connection verifies server writes remain uncommitted. The host is dis
 
 Run against an idle local database: this test collection runs separately from other xUnit collections and briefly locks application tables against concurrent writes, failing after five seconds if a lock cannot be acquired. Do not run manual writes or migrations concurrently. No test commits records, uses reserved demo IDs, truncates tables, or removes volumes. Ordinary tests remain database-independent; `SwaggerEndpointTests` verifies the Development OpenAPI routes and documented responses without PostgreSQL.
 
-## Not included yet
+## Persistence and application scope
 
-Infrastructure uses EF Core with Npgsql, explicitly maps the current `Person`, `Team`, `TeamMembership`, `PlayerProfile`, and `RosterEntry` domain entities, and owns their migrations. Opt-in integration tests prove persistence and structural uniqueness against local PostgreSQL. Application includes AddPlayerToRoster and the People, Team, Membership, Roster and PlayerProfile create/read use cases described above, PlayerProfile updates, and team membership and roster lists; other CRUD workflows remain future work. PostgreSQL and Compose provide a local development dependency only. Authentication, a frontend, and soccer-subber integration are not included yet.
+Infrastructure uses EF Core with Npgsql, maps the `Person`, `Team`, `TeamMembership`, `PlayerProfile`, and `RosterEntry` domain entities, and owns their migrations. The [local web workspace](../web/README.md) uses the Development API for Team selection and creation, roster and membership reads, candidate search, and atomic Add Player. Authentication and Soccer-Subber integration remain future work.
 
 ## References
 

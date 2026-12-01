@@ -100,7 +100,9 @@ Use the loopback services above with disposable local data. Create two synthetic
 1. At about 390px wide, open the target Team's Roster. Tab to Add Player and press Enter. Verify focus moves to the form heading, labels and options are keyboard accessible, and the form fits without horizontal scrolling. Cancel returns focus to Add Player.
 2. Choose Create New Person and enter a first and last name, jersey `007`, and Reserved status. Submit and check Network for one `POST /api/teams/{teamId}/roster/players` and a 201. Confirm the form closes, focus returns to Add Player, and the roster displays the new player, jersey and status.
 3. Choose Select Existing Person. Verify one character sends no candidate request. Search the shared name, use Load more, and verify same-name records stay separate and require an explicit choice. Change the query to reset the results and selection, then look up and add an existing Person. Check the request contains the selected `personId` and omits `newPerson`. Try adding that Person again to see the conflict feedback and retained selection.
-4. Open Members and Overview. Compare the new Player memberships and totals with the API responses and confirm that the other Team's roster and totals stayed the same. Reload to verify the rows persist.
+4. Search for an absent name and verify the no-match message. Add a Person with an existing unrostered Player membership and check that the response reuses the membership ID. Search for an existing Coach and attempt to add them. Expect HTTP 409 and confirm the Coach still appears in Members and stays out of the Roster.
+5. Open Members and Overview. Compare the new Player memberships and totals with the API responses and confirm that the other Team's roster and totals stayed the same. Reload to verify the rows persist.
+6. Simulate a lost response after a successful Add Player POST using browser request interception. Check that the form preserves the input and offers recovery. Refresh the Team data to reconcile the stored result before considering another submission.
 
 ## API contract and local configuration
 
