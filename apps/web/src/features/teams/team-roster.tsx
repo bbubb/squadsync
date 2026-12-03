@@ -1,11 +1,13 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/api/schema";
 import { AddPlayerForm } from "./add-player-form";
 import { RosterEntryDetails } from "./roster-entry-details";
 import styles from "./team-roster.module.css";
+import { teamMembershipsQueryKey } from "./use-team-memberships";
 import { useTeamRoster } from "./use-team-roster";
 
 type RosterEntry = components["schemas"]["RosterEntryResponse"];
@@ -67,6 +69,7 @@ function RosterResults({
 }
 
 export function TeamRoster({ teamId }: { teamId: string }) {
+  const queryClient = useQueryClient();
   const query = useTeamRoster(teamId);
   const [showForm, setShowForm] = useState(false);
   const [announcement, setAnnouncement] = useState("");
@@ -85,6 +88,17 @@ export function TeamRoster({ teamId }: { teamId: string }) {
     setShowForm(false);
   }
 
+  async function refreshRoster() {
+    const result = await query.refetch();
+    if (result.isSuccess) {
+      void queryClient.invalidateQueries({
+        queryKey: teamMembershipsQueryKey(teamId),
+        exact: true,
+      });
+    }
+    return result.isSuccess;
+  }
+
   return (
     <>
       {showForm ? (
@@ -95,7 +109,7 @@ export function TeamRoster({ teamId }: { teamId: string }) {
             closeForm();
           }}
           onCancel={closeForm}
-          onRefreshRoster={async () => (await query.refetch()).isSuccess}
+          onRefreshRoster={refreshRoster}
         />
       ) : (
         <button
