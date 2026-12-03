@@ -29,8 +29,8 @@ async function open(fetcher: typeof fetch, showSummaries = false) {
   });
   client.setQueryData(teamRosterQueryKey(otherTeam), [player]);
   client.setQueryData(teamMembershipsQueryKey(otherTeam), []);
-  render(
-    <QueryClientProvider client={client}>
+  const { rerender } = render(
+    <>
       <TeamRoster teamId={team} />
       {showSummaries && (
         <>
@@ -38,14 +38,19 @@ async function open(fetcher: typeof fetch, showSummaries = false) {
           <TeamOverview teamId={team} />
         </>
       )}
-    </QueryClientProvider>,
+    </>,
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
   );
   const user = userEvent.setup();
   const opener = screen.getByRole("button", { name: "Add Player" });
   opener.focus();
   await user.keyboard("{Enter}");
   expect(screen.getByRole("heading", { name: "Add Player" })).toHaveFocus();
-  return { user, client };
+  return { user, client, rerender };
 }
 
 test("creates a new Person with one pending POST and refreshes roster, Members and totals", async () => {
@@ -228,24 +233,65 @@ test.each([
   expect(screen.getByRole("button", { name: "Add to roster" })).toBeEnabled();
 });
 
-test("lost write response requires a successful roster refresh without repeating the POST", async () => {
+test("a successful roster refresh after a lost write updates warm Members and Overview caches", async () => {
   let posts = 0;
-  const { user } = await open(async (input) => {
-    if ((input as Request).method === "POST") {
+  let failRosterRefresh = true;
+  const fetcher = vi.fn<typeof fetch>(async (input) => {
+    const request = input as Request;
+    if (request.method === "POST") {
       posts++;
+      expect(new URL(request.url).pathname).toBe(postPath);
       throw new TypeError("Network error");
     }
+    if (new URL(request.url).pathname.endsWith("/memberships")) {
+      return Response.json(
+        posts ? [{ id: "member-1", teamRole: "Player", person: player.person }] : [],
+      );
+    }
+    if (posts && failRosterRefresh) return new Response(null, { status: 503 });
     return Response.json(posts ? [player] : []);
   });
+  const { user, client, rerender } = await open(fetcher, true);
+  await screen.findByLabelText("Roster entries: 0");
+  await screen.findByLabelText("Memberships: 0");
+  const membershipsKey = teamMembershipsQueryKey(team);
+  const otherRoster = client.getQueryState(teamRosterQueryKey(otherTeam));
+  const otherMemberships = client.getQueryState(teamMembershipsQueryKey(otherTeam));
+  rerender(
+    <>
+      <TeamRoster teamId={team} />
+    </>,
+  );
+
   await user.type(screen.getByLabelText("First name"), "Alex");
   await user.type(screen.getByLabelText("Last name"), "Rivera");
   await user.click(screen.getByRole("button", { name: "Add to roster" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(/did not confirm/);
   expect(screen.getByRole("button", { name: "Add to roster" })).toBeDisabled();
+
+  await user.click(screen.getByRole("button", { name: "Refresh roster" }));
+  expect(await screen.findByText(/The roster could not be refreshed/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Add to roster" })).toBeDisabled();
   expect(screen.getByLabelText("First name")).toHaveValue("Alex");
+  expect(screen.getByLabelText("Last name")).toHaveValue("Rivera");
+  expect(client.getQueryState(membershipsKey)?.isInvalidated).toBe(false);
+  expect(posts).toBe(1);
+
+  failRosterRefresh = false;
   await user.click(screen.getByRole("button", { name: "Refresh roster" }));
   expect(await screen.findByText(/Roster refreshed below/)).toBeVisible();
   expect(await screen.findByRole("heading", { name: "Alex Rivera" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Add to roster" })).toBeEnabled();
+
+  rerender(<TeamMembers teamId={team} />);
+  const members = await screen.findByRole("list", { name: "Team members" });
+  expect(within(members).getByRole("heading", { name: "Alex Rivera" })).toBeVisible();
+  expect(within(members).getByText("Player")).toBeVisible();
+
+  rerender(<TeamOverview teamId={team} />);
+  expect(await screen.findByLabelText("Memberships: 1")).toBeVisible();
+  expect(screen.getByLabelText("Roster entries: 1")).toBeVisible();
+  expect(client.getQueryState(teamRosterQueryKey(otherTeam))).toBe(otherRoster);
+  expect(client.getQueryState(teamMembershipsQueryKey(otherTeam))).toBe(otherMemberships);
   expect(posts).toBe(1);
 });
