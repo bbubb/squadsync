@@ -22,6 +22,24 @@ namespace SquadSync.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("SquadSync.Domain.Person", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FirstName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("LastName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("People");
+                });
+
             modelBuilder.Entity("SquadSync.Domain.PlayerProfile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -52,9 +70,15 @@ namespace SquadSync.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset>("AddedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("JerseyNumber")
                         .HasMaxLength(3)
                         .HasColumnType("character varying(3)");
+
+                    b.Property<DateTimeOffset?>("RemovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("RosterStatus")
                         .IsRequired()
@@ -66,9 +90,16 @@ namespace SquadSync.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("TeamMembershipId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasDatabaseName("IX_RosterEntries_CurrentTeamMembershipId")
+                        .HasFilter("\"RemovedAtUtc\" IS NULL");
 
-                    b.ToTable("RosterEntries");
+                    b.HasIndex(new[] { "TeamMembershipId" }, "IX_RosterEntries_TeamMembershipId");
+
+                    b.ToTable("RosterEntries", t =>
+                        {
+                            t.HasCheckConstraint("CK_RosterEntries_Period", "\"RemovedAtUtc\" >= \"AddedAtUtc\"");
+                        });
                 });
 
             modelBuilder.Entity("SquadSync.Domain.Team", b =>
@@ -90,42 +121,64 @@ namespace SquadSync.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("EndedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("JoinedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("TeamId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PersonId");
+
+                    b.HasIndex("TeamId");
+
+                    b.HasIndex("PersonId", "TeamId")
+                        .IsUnique()
+                        .HasFilter("\"EndedAtUtc\" IS NULL");
+
+                    b.ToTable("TeamMemberships", t =>
+                        {
+                            t.HasCheckConstraint("CK_TeamMemberships_Period", "\"EndedAtUtc\" >= \"JoinedAtUtc\"");
+                        });
+                });
+
+            modelBuilder.Entity("SquadSync.Domain.TeamRoleAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AssignedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("EndedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TeamMembershipId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("TeamRole")
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<Guid>("PersonId")
-                        .HasColumnType("uuid");
-
                     b.HasKey("Id");
 
-                    b.HasIndex("TeamId");
+                    b.HasIndex("TeamMembershipId");
 
-                    b.HasIndex("PersonId", "TeamId")
-                        .IsUnique();
+                    b.HasIndex("TeamMembershipId", "TeamRole")
+                        .IsUnique()
+                        .HasFilter("\"EndedAtUtc\" IS NULL");
 
-                    b.ToTable("TeamMemberships");
-                });
-
-            modelBuilder.Entity("SquadSync.Domain.Person", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("FirstName")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("LastName")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("People");
+                    b.ToTable("TeamRoleAssignments", t =>
+                        {
+                            t.HasCheckConstraint("CK_TeamRoleAssignments_Period", "\"EndedAtUtc\" >= \"AssignedAtUtc\"");
+                        });
                 });
 
             modelBuilder.Entity("SquadSync.Domain.PlayerProfile", b =>
@@ -140,25 +193,39 @@ namespace SquadSync.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("SquadSync.Domain.RosterEntry", b =>
                 {
                     b.HasOne("SquadSync.Domain.TeamMembership", null)
-                        .WithOne()
-                        .HasForeignKey("SquadSync.Domain.RosterEntry", "TeamMembershipId")
+                        .WithMany()
+                        .HasForeignKey("TeamMembershipId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
             modelBuilder.Entity("SquadSync.Domain.TeamMembership", b =>
                 {
-                    b.HasOne("SquadSync.Domain.Team", null)
-                        .WithMany()
-                        .HasForeignKey("TeamId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("SquadSync.Domain.Person", null)
                         .WithMany()
                         .HasForeignKey("PersonId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("SquadSync.Domain.Team", null)
+                        .WithMany()
+                        .HasForeignKey("TeamId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SquadSync.Domain.TeamRoleAssignment", b =>
+                {
+                    b.HasOne("SquadSync.Domain.TeamMembership", null)
+                        .WithMany("RoleAssignments")
+                        .HasForeignKey("TeamMembershipId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SquadSync.Domain.TeamMembership", b =>
+                {
+                    b.Navigation("RoleAssignments");
                 });
 #pragma warning restore 612, 618
         }

@@ -52,9 +52,9 @@ public class GetTeamMembershipsTests
         var fake = new Persistence();
         fake.MembershipResults = [
             new MembershipDetails(Guid.NewGuid(), fake.Team.Id,
-                new MembershipPerson(Guid.NewGuid(), "Alex", "Player"), TeamRole.Player),
+                new MembershipPerson(Guid.NewGuid(), "Alex", "Player"), [new(Guid.NewGuid(), TeamRole.Player)]),
             new MembershipDetails(Guid.NewGuid(), fake.Team.Id,
-                new MembershipPerson(Guid.NewGuid(), "Bob", "Coach"), TeamRole.Coach)
+                new MembershipPerson(Guid.NewGuid(), "Bob", "Coach"), [new(Guid.NewGuid(), TeamRole.Coach)])
         ];
         var memberships = new GetTeamMemberships(fake, fake);
         var result = await memberships.ExecuteAsync(fake.Team.Id);

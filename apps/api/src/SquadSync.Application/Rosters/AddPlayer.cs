@@ -4,12 +4,13 @@ namespace SquadSync.Application.Rosters;
 
 public sealed record NewPlayerPerson(string FirstName, string LastName);
 
-public sealed class AddPlayer(IAddPlayerPersistence persistence)
+public sealed class AddPlayer(IAddPlayerPersistence persistence, TimeProvider clock)
 {
     public async Task<RosterDetails> ExecuteAsync(Guid teamId, Guid? personId, NewPlayerPerson? newPerson,
         string? jerseyNumber, RosterStatus rosterStatus, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var now = clock.GetUtcNow();
         Person? person = null;
         try
         {
@@ -19,7 +20,7 @@ public sealed class AddPlayer(IAddPlayerPersistence persistence)
             if (personId == Guid.Empty) throw new ArgumentException("A non-empty ID is required.", nameof(personId));
             if (newPerson is not null)
                 person = new Person(Guid.NewGuid(), newPerson.FirstName, newPerson.LastName);
-            _ = new RosterEntry(Guid.NewGuid(), Guid.NewGuid(), jerseyNumber, rosterStatus);
+            _ = new RosterEntry(Guid.NewGuid(), Guid.NewGuid(), jerseyNumber, rosterStatus, now);
         }
         catch (ArgumentException exception)
         {
@@ -31,11 +32,12 @@ public sealed class AddPlayer(IAddPlayerPersistence persistence)
         person ??= await transaction.GetPersonAsync(personId!.Value, cancellationToken)
             ?? throw new AddPlayerPersonNotFoundException();
         var existing = await transaction.GetMembershipAsync(teamId, person.Id, cancellationToken);
-        if (existing is not null && existing.TeamRole != TeamRole.Player)
-            throw new RosterMembershipNotPlayerException(existing.Id, existing.TeamRole);
-        var membership = existing ?? new TeamMembership(Guid.NewGuid(), person.Id, teamId, TeamRole.Player);
-        var entry = new RosterEntry(Guid.NewGuid(), membership.Id, jerseyNumber, rosterStatus);
-        await transaction.SaveAsync(newPerson is null ? null : person, existing is null ? membership : null, entry, cancellationToken);
+        var membership = existing ?? new TeamMembership(Guid.NewGuid(), person.Id, teamId, now);
+        var assignment = membership.HasCurrentRole(TeamRole.Player)
+            ? null : membership.AssignRole(Guid.NewGuid(), TeamRole.Player, now);
+        var entry = new RosterEntry(Guid.NewGuid(), membership.Id, jerseyNumber, rosterStatus, now);
+        await transaction.SaveAsync(newPerson is null ? null : person, existing is null ? membership : null,
+            assignment, entry, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new RosterDetails(entry.Id, membership.Id,
             new RosterPerson(person.Id, person.FirstName, person.LastName), entry.JerseyNumber, entry.RosterStatus);

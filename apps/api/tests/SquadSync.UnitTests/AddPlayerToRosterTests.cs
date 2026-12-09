@@ -1,3 +1,4 @@
+using static SquadSync.UnitTests.ParticipationFixtures;
 using SquadSync.Application.Rosters;
 using SquadSync.Domain;
 using Xunit;
@@ -15,7 +16,7 @@ public class AddPlayerToRosterTests
         var id = Guid.NewGuid();
         using var cancellation = new CancellationTokenSource();
 
-        var entry = await new AddPlayerToRoster(persistence).ExecuteAsync(
+        var entry = await new AddPlayerToRoster(persistence, TimeProvider.System).ExecuteAsync(
             id, persistence.Membership!.Id, jerseyNumber, status, cancellation.Token);
 
         Assert.Same(entry, persistence.SavedEntry);
@@ -41,10 +42,9 @@ public class AddPlayerToRosterTests
         var membershipId = persistence.Membership!.Id;
 
         var exception = await Assert.ThrowsAsync<RosterMembershipNotPlayerException>(() =>
-            new AddPlayerToRoster(persistence).ExecuteAsync(Guid.NewGuid(), membershipId, null, RosterStatus.Active));
+            new AddPlayerToRoster(persistence, TimeProvider.System).ExecuteAsync(Guid.NewGuid(), membershipId, null, RosterStatus.Active));
 
         Assert.Equal(membershipId, exception.TeamMembershipId);
-        Assert.Equal(role, exception.TeamRole);
         Assert.Equal(0, persistence.SaveCalls);
     }
 
@@ -55,7 +55,7 @@ public class AddPlayerToRosterTests
         var membershipId = Guid.NewGuid();
 
         var exception = await Assert.ThrowsAsync<RosterMembershipNotFoundException>(() =>
-            new AddPlayerToRoster(persistence).ExecuteAsync(Guid.NewGuid(), membershipId, null, RosterStatus.Active));
+            new AddPlayerToRoster(persistence, TimeProvider.System).ExecuteAsync(Guid.NewGuid(), membershipId, null, RosterStatus.Active));
 
         Assert.Equal(membershipId, exception.TeamMembershipId);
         Assert.Equal(membershipId, persistence.RequestedMembershipId);
@@ -73,7 +73,7 @@ public class AddPlayerToRosterTests
     {
         var persistence = new FakeRosterPersistence(CreateMembership(TeamRole.Player));
         var exception = await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            new AddPlayerToRoster(persistence).ExecuteAsync(
+            new AddPlayerToRoster(persistence, TimeProvider.System).ExecuteAsync(
                 emptyId ? Guid.Empty : Guid.NewGuid(), persistence.Membership!.Id, jerseyNumber, status));
 
         Assert.Equal(parameterName, exception.ParamName);
@@ -90,7 +90,7 @@ public class AddPlayerToRosterTests
         persistence.SaveException = conflict;
 
         var exception = await Assert.ThrowsAsync<RosterEntryConflictException>(() =>
-            new AddPlayerToRoster(persistence).ExecuteAsync(id, persistence.Membership.Id, null, RosterStatus.Active));
+            new AddPlayerToRoster(persistence, TimeProvider.System).ExecuteAsync(id, persistence.Membership.Id, null, RosterStatus.Active));
 
         Assert.Same(conflict, exception);
         Assert.Equal(1, persistence.SaveCalls);
@@ -102,7 +102,7 @@ public class AddPlayerToRosterTests
     public async Task TeamScope_WrongTeamFailsBeforeRoleCheckAndWrite(TeamRole role)
     {
         var fake = new FakeRosterPersistence(CreateMembership(role));
-        await Assert.ThrowsAsync<RosterMembershipNotFoundException>(() => new AddPlayerToRoster(fake)
+        await Assert.ThrowsAsync<RosterMembershipNotFoundException>(() => new AddPlayerToRoster(fake, TimeProvider.System)
             .ExecuteForTeamAsync(Guid.NewGuid(), fake.Membership!.Id, "007", RosterStatus.Active));
         Assert.Equal(0, fake.SaveCalls);
     }
@@ -111,7 +111,7 @@ public class AddPlayerToRosterTests
     public async Task TeamScope_GeneratesIdAndReusesPlayerWorkflow()
     {
         var fake = new FakeRosterPersistence(CreateMembership(TeamRole.Player));
-        var entry = await new AddPlayerToRoster(fake).ExecuteForTeamAsync(
+        var entry = await new AddPlayerToRoster(fake, TimeProvider.System).ExecuteForTeamAsync(
             fake.Membership!.TeamId, fake.Membership.Id, "007", RosterStatus.Suspended);
         Assert.NotEqual(Guid.Empty, entry.Id);
         Assert.Equal("007", entry.JerseyNumber);
@@ -124,7 +124,7 @@ public class AddPlayerToRosterTests
     public async Task TeamScope_EmptyTeamRejectedBeforeLookup()
     {
         var fake = new FakeRosterPersistence(CreateMembership(TeamRole.Player));
-        var error = await Assert.ThrowsAsync<RosterValidationException>(() => new AddPlayerToRoster(fake)
+        var error = await Assert.ThrowsAsync<RosterValidationException>(() => new AddPlayerToRoster(fake, TimeProvider.System)
             .ExecuteForTeamAsync(Guid.Empty, fake.Membership!.Id, null, RosterStatus.Active));
         Assert.Equal("teamId", error.Field);
         Assert.Equal(Guid.Empty, fake.RequestedMembershipId);
@@ -136,7 +136,7 @@ public class AddPlayerToRosterTests
     {
         var fake = new FakeRosterPersistence(CreateMembership(TeamRole.Player));
         var token = new CancellationToken(canceled: true);
-        var error = await Assert.ThrowsAsync<OperationCanceledException>(() => new AddPlayerToRoster(fake)
+        var error = await Assert.ThrowsAsync<OperationCanceledException>(() => new AddPlayerToRoster(fake, TimeProvider.System)
             .ExecuteForTeamAsync(fake.Membership!.TeamId, fake.Membership.Id, null, RosterStatus.Active, token));
         Assert.Equal(token, error.CancellationToken);
         Assert.Equal(Guid.Empty, fake.RequestedMembershipId);
@@ -144,7 +144,7 @@ public class AddPlayerToRosterTests
     }
 
     private static TeamMembership CreateMembership(TeamRole role)
-        => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), role);
+        => MembershipWithRole(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), role);
 
     private sealed class FakeRosterPersistence(TeamMembership? membership) : IRosterPersistence
     {

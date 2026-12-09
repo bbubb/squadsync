@@ -155,7 +155,14 @@ test("success refetches mounted roster/member totals even after selected Team ch
     return Response.json(
       request.url.endsWith("/roster")
         ? [created]
-        : [{ id: "membership-id", person, teamId: teamA, teamRole: "Player" }],
+        : [
+            {
+              id: "membership-id",
+              person,
+              teamId: teamA,
+              roleAssignments: [{ id: "assignment-1", teamRole: "Player" }],
+            },
+          ],
     );
   });
   vi.stubGlobal("fetch", fetcher);

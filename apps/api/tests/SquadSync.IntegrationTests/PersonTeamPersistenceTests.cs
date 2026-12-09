@@ -1,3 +1,4 @@
+using static SquadSync.IntegrationTests.ParticipationFixtures;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SquadSync.Domain;
@@ -22,15 +23,15 @@ public class PersonTeamPersistenceTests
         await using var dbContext = new SquadSyncDbContext(options);
         var person = new Person(Guid.NewGuid(), "  Alex  ", "  Morgan  ");
         var team = new Team(Guid.NewGuid(), "  SquadSync Persistence Test  ");
-        var membership = new TeamMembership(Guid.NewGuid(), person.Id, team.Id, TeamRole.AssistantCoach);
-        var duplicateMembership = new TeamMembership(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player);
+        var membership = MembershipWithRole(Guid.NewGuid(), person.Id, team.Id, TeamRole.AssistantCoach);
+        var duplicateMembership = MembershipWithRole(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player);
 
         await using (var transaction = await dbContext.Database.BeginTransactionAsync())
         {
             dbContext.People.Add(person);
             dbContext.Teams.Add(team);
             dbContext.TeamMemberships.Add(membership);
-            Assert.Equal(3, await dbContext.SaveChangesAsync());
+            Assert.Equal(4, await dbContext.SaveChangesAsync());
             dbContext.ChangeTracker.Clear();
 
             var persistedPerson = await dbContext.People.SingleAsync(candidate => candidate.Id == person.Id);
@@ -48,10 +49,10 @@ public class PersonTeamPersistenceTests
             Assert.Equal(membership.Id, persistedMembership.Id);
             Assert.Equal(person.Id, persistedMembership.PersonId);
             Assert.Equal(team.Id, persistedMembership.TeamId);
-            Assert.Equal(TeamRole.AssistantCoach, persistedMembership.TeamRole);
+            Assert.Equal(TeamRole.AssistantCoach, (await dbContext.TeamRoleAssignments.SingleAsync(a => a.TeamMembershipId == membership.Id)).TeamRole);
 
             var storedRole = await dbContext.Database.SqlQuery<string>(
-                $"""SELECT "TeamRole" AS "Value" FROM "TeamMemberships" WHERE "Id" = {membership.Id}""")
+                $"""SELECT "TeamRole" AS "Value" FROM "TeamRoleAssignments" WHERE "TeamMembershipId" = {membership.Id}""")
                 .SingleAsync();
             Assert.Equal("AssistantCoach", storedRole);
 
@@ -82,5 +83,14 @@ public sealed class DatabaseFactAttribute : FactAttribute
         {
             Skip = "Set SQUADSYNC_RUN_DATABASE_TESTS=1 to run against local PostgreSQL.";
         }
+    }
+}
+
+public sealed class DatabaseTheoryAttribute : TheoryAttribute
+{
+    public DatabaseTheoryAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("SQUADSYNC_RUN_DATABASE_TESTS") != "1")
+            Skip = "Set SQUADSYNC_RUN_DATABASE_TESTS=1 to run against local PostgreSQL.";
     }
 }

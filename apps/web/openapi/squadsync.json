@@ -1176,17 +1176,21 @@
           }
         },
         "additionalProperties": false,
-        "description": "Supply exactly one non-null personId or newPerson. Reuses an unrostered Player membership; staff and duplicate roster entries conflict. No PlayerProfile is created."
+        "description": "Supply exactly one non-null personId or newPerson. Reuses the current membership, assigns Player if needed, and preserves other roles. An existing current roster entry conflicts. PlayerProfile creation is separate."
       },
       "CreateMembershipRequest": {
-        "required": ["personId", "teamRole"],
+        "required": ["personId", "teamRoles"],
         "type": "object",
         "properties": {
           "personId": { "type": "string", "format": "uuid" },
-          "teamRole": {
-            "minLength": 1,
-            "pattern": "^(Owner|Coach|AssistantCoach|Manager|Player|Viewer)$",
-            "type": "string"
+          "teamRoles": {
+            "uniqueItems": true,
+            "type": "array",
+            "items": {
+              "enum": ["Owner", "Coach", "AssistantCoach", "Manager", "Player", "Viewer"],
+              "type": "string"
+            },
+            "description": "Supply distinct canonical role names. An empty array creates a membership with zero roles."
           }
         },
         "additionalProperties": false
@@ -1252,12 +1256,26 @@
         "additionalProperties": false
       },
       "MembershipResponse": {
-        "required": ["id", "person", "teamId", "teamRole"],
+        "required": ["id", "person", "roleAssignments", "teamId"],
         "type": "object",
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "teamId": { "type": "string", "format": "uuid" },
           "person": { "$ref": "#/components/schemas/MembershipPersonResponse" },
+          "roleAssignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MembershipRoleAssignmentResponse"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "MembershipRoleAssignmentResponse": {
+        "required": ["id", "teamRole"],
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
           "teamRole": { "minLength": 1, "type": "string" }
         },
         "additionalProperties": false

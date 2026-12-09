@@ -22,8 +22,16 @@ export function MembersList({ memberships }: { memberships: readonly Membership[
             {membership.person.firstName} {membership.person.lastName}
           </h3>
           <dl className="min-w-0 wrap-anywhere">
-            <dt className="text-sm text-[var(--color-muted)]">Team role</dt>
-            <dd className="mt-1">{roleLabel(membership.teamRole)}</dd>
+            <dt className="text-sm text-[var(--color-muted)]">Team roles</dt>
+            {membership.roleAssignments.length === 0 ? (
+              <dd className="mt-1">No roles assigned</dd>
+            ) : (
+              membership.roleAssignments.map((assignment) => (
+                <dd key={assignment.id} className="mt-1">
+                  {roleLabel(assignment.teamRole)}
+                </dd>
+              ))
+            )}
           </dl>
         </li>
       ))}

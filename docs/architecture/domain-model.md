@@ -14,7 +14,7 @@ The MVP uses explicit domain relationships:
 
 ```text
 A represented Person participates in a Team through a TeamMembership.
-The TeamMembership carries one constrained TeamRole.
+A TeamMembership has zero or more current TeamRoleAssignments.
 ```
 
 `Person` represents a person in SquadSync's domain. It is distinct from a future authentication account or external login identity. Authentication/account identity remains a future concern. The future access model may allow one account to act for more than one represented person, for example a parent or guardian acting for a youth player. This possibility does not define or implement account linking or delegation behavior in the MVP.
@@ -29,15 +29,19 @@ A represented person in the domain, such as a coach, assistant coach, team manag
 
 ### Team
 
-A soccer team managed in SquadSync. A team has memberships; player memberships may carry roster entries. A team also owns matches and lineups.
+A soccer team managed in SquadSync. A Team has memberships. Current memberships with a current Player assignment may have a current roster entry. A team also owns matches and lineups.
 
 ### TeamMembership
 
-The relationship between a `Person` and a `Team`. It records the person's team participation and has exactly one `TeamRole` in the MVP. A person may have memberships on multiple teams and may have different roles on each.
+The relationship between a `Person` and a `Team`. It records one period of team participation. A Person may have current memberships on multiple Teams with independent fixed role assignments.
 
 ### TeamRole
 
-A constrained MVP value on `TeamMembership`. Its allowed values are exactly `Owner`, `Coach`, `AssistantCoach`, `Manager`, `Player`, and `Viewer`; undefined values are invalid. It is not a persisted, dynamically configurable Role/Permission entity model. Keep authorization simple; introduce more granular permissions only when concrete product behavior requires them and an approved design defines them.
+A constrained MVP value carried by `TeamRoleAssignment`. Its allowed values are exactly `Owner`, `Coach`, `AssistantCoach`, `Manager`, `Player`, and `Viewer`; undefined values are invalid. It is not a persisted, dynamically configurable Role/Permission entity model. Keep authorization simple; introduce more granular permissions only when concrete product behavior requires them and an approved design defines them.
+
+### TeamRoleAssignment
+
+A period in which a Team membership carries one fixed role. Each assignment has its own identifier and UTC timestamps.
 
 ### PlayerProfile
 
@@ -81,11 +85,12 @@ A player's availability for a match, with values such as Available, Unavailable,
 erDiagram
     PERSON ||--o{ TEAM_MEMBERSHIP : has
     TEAM ||--o{ TEAM_MEMBERSHIP : has
-    TEAM_MEMBERSHIP {
+    TEAM_MEMBERSHIP ||--o{ TEAM_ROLE_ASSIGNMENT : has
+    TEAM_ROLE_ASSIGNMENT {
         string team_role
     }
     PERSON ||--o| PLAYER_PROFILE : may_have
-    TEAM_MEMBERSHIP ||--o| ROSTER_ENTRY : may_have_player_roster_details
+    TEAM_MEMBERSHIP ||--o{ ROSTER_ENTRY : may_have_player_roster_details
     TEAM ||--o{ MATCH : schedules
     MATCH ||--o{ PLAYER_AVAILABILITY : tracks
     PERSON ||--o{ PLAYER_AVAILABILITY : has
@@ -94,14 +99,15 @@ erDiagram
     PERSON ||--o{ LINEUP_SLOT : assigned
 ```
 
-The diagram shows domain relationships, not authentication-account relationships. `TeamMembership` is the only `Person`-to-`Team` relationship. `RosterEntry` is optional player-specific detail attached to that membership. `TeamRole` is a constrained value carried by membership, not a separately managed role catalog.
+`TeamMembership` is the only `Person`-to-`Team` relationship. Each membership can retain role assignments and roster periods. A partial index allows one current roster entry per membership.
 
 ## Suggested Initial Entities and Values
 
 ```text
 Person
 Team
-TeamMembership (with one TeamRole value)
+TeamMembership
+TeamRoleAssignment
 PlayerProfile
 RosterEntry
 Match
@@ -139,7 +145,8 @@ Do not overbuild the position model early. Formation-specific slot modeling can 
 Use these distinctions:
 
 - `Person`: represented person, separate from future authentication/account identity
-- `TeamMembership`: the person's team relationship and one constrained `TeamRole`
+- `TeamMembership`: a period of the person's team participation
+- `TeamRoleAssignment`: a period of one fixed role within a membership
 - `PlayerProfile`: soccer attributes about the person
 - `RosterEntry`: player-only team-context data attached to a `TeamMembership`, including jersey number and roster status
 
@@ -147,39 +154,7 @@ A person may be a player on one team and an assistant coach on another. Represen
 
 ## Current Membership Implementation Contract
 
-The current shape retains the Sprint 4 relationship with the vocabulary accepted in [ADR 0006](../adr/0006-represented-person-identity-api-contract.md):
-
-```text
-TeamMembership
-- Id: Guid
-- PersonId: Guid
-- TeamId: Guid
-- TeamRole: TeamRole
-```
-
-### Domain Invariants
-
-- A represented `Person` may belong to many `Teams`; a `Team` may have many memberships.
-- A `Person` may have at most one `TeamMembership` for the same `Team`.
-- Each membership has exactly one `TeamRole`, from the six allowed values above.
-- `Id`, `PersonId`, and `TeamId` are application-assigned and must not be `Guid.Empty`.
-- Undefined `TeamRole` values are invalid.
-- Domain represents the relationship using `PersonId` and `TeamId` identifiers and remains EF-independent; it does not require EF navigation properties or persistence annotations.
-- `TeamMembership` owns no roster-only or authentication/account fields.
-
-### Infrastructure Mapping Direction
-
-Under [ADR 0003](../adr/0003-use-explicit-membership-model.md) and [ADR 0005](../adr/0005-ef-core-npgsql-persistence.md), Infrastructure owns the EF Core mapping and migration:
-
-- Foreign keys from `TeamMembership.PersonId` to `Person` and from `TeamMembership.TeamId` to `Team` enforce endpoint existence.
-- Both relationships use restrictive/no-cascade deletion semantics: deleting a referenced `Person` or `Team` must not implicitly delete memberships.
-- A unique constraint or unique index on `(PersonId, TeamId)` enforces one membership per pair across persisted records.
-- `TeamRole` is persisted as a readable string value; there is no separate `Role` table.
-- No repository abstraction is introduced in Phase 2 merely because `TeamMembership` exists. Application persistence contracts wait for concrete use cases, as required by ADR 0005.
-
-### Deferred Concerns
-
-Authentication/account identity and delegation, membership status, joined/left timestamps, granular permissions, a dynamic `Role` entity, HTTP endpoints, generic repository/base entity work, auditing, and soft deletion remain deferred. `RosterEntry` extends a player membership; it does not add another `Person`-to-`Team` relationship.
+A Person may have one current membership per Team and separate retained periods for earlier participation. Each current membership may have zero or more distinct current fixed Team roles. Membership and its initial assignments are persisted together. The former Sprint 4 model stored one required role on each lifetime membership. The versioned Sprint 13 migration converts existing scalar roles into assignments and preserves membership IDs. See [Roster lifecycle](#roster-lifecycle--phase-4-direction) for fields and constraints and the [HTTP contract](membership-roster-http-contract.md#sprint-13-participation-contract) for current routes.
 
 #### Future stewardship and verified identity claims
 
@@ -189,7 +164,7 @@ The future design must resolve claim verification, account/guardian delegation, 
 
 ## Roster lifecycle — Phase 4 direction
 
-**Status:** Sprint 13 target contract under the [ADR 0003 amendment](../adr/0003-use-explicit-membership-model.md#sprint-13-amendment--participation-and-role-assignments) and [#208](https://github.com/bbubb/squadsync/issues/208). The prior single-role sections and diagram describe the existing implementation until the transition is delivered. The following rules supersede conflicting cardinality/lifecycle rules for Sprint 13 implementation after approval and merge.
+**Status:** The Sprint 13 transition implements this storage model and the current read/create behavior under the [ADR 0003 amendment](../adr/0003-use-explicit-membership-model.md#sprint-13-amendment--participation-and-role-assignments). The termination and edit rules below govern later work tracked in [#208](https://github.com/bbubb/squadsync/issues/208).
 
 ```text
 TeamMembership: Id, PersonId, TeamId, JoinedAtUtc, EndedAtUtc?
@@ -202,7 +177,7 @@ RosterEntry: Id, TeamMembershipId, JerseyNumber?, RosterStatus, AddedAtUtc, Remo
 - A membership may intentionally have zero roles. A current roster entry requires a current membership and a current Player assignment. Current roster includes all existing roster statuses, not merely Active. End Player assignment and associated current roster entry together; roster removal alone leaves Player assignment and membership current. End membership, all current assignments and current roster entry together. Ending another role leaves roster and other roles unchanged. Protect current Owner from ordinary role or membership termination; no new mandatory or exclusive ownership invariant.
 - All ordinary reads, counts and writes resolve current records, except safe exact-ID termination retries. A current membership counts once regardless of assignments; roster counts are current entries across statuses. Retain same Person/Profile across changes and other Teams. Rejoining creates a new membership; reassigning/re-rostering creates a new assignment/entry ID as applicable.
 - Serialize related writes (including Add Player, standalone roster creation, role assignment/removal, membership termination and roster changes) on the membership boundary or prove equivalent concurrency control. Recheck eligibility inside the transaction; unique indexes alone cannot prevent cross-row lifecycle races. New membership races are constrained by current uniqueness. Map known conflicts safely; no unrelated exception masking or automatic retry of unconfirmed writes.
-- Use versioned migrations. Existing rows may be backfilled with a documented migration-time baseline (not actual historical join dates), preserving IDs and mapping existing role to an assignment. Reproducible fresh setup and seed required; an explicit local reset/reseed is acceptable, never automatic. Preserve existing applied migrations.
+- Use versioned migrations. The `RetainTeamParticipation` migration uses one PostgreSQL transaction timestamp as the baseline for existing rows. It preserves existing IDs and generates an assignment for each former scalar role. The baseline records migration time. Reproducible fresh setup and seed required; an explicit local reset/reseed is acceptable, never automatic. Preserve existing applied migrations.
 
 **Phase 5 prerequisite:** Design match-specific participant selection/availability and lineup references from roster participation, retaining relevant event-time values where required. Later removal or rejoining must not silently erase saved match assignments; surface future lineup conflicts rather than silently changing them. Match-specific schema and finalization rules are not Sprint 13 deliverables.
 
@@ -211,6 +186,10 @@ See the [HTTP contract](membership-roster-http-contract.md#sprint-13-participati
 ## Current Player Profile and Roster Implementation Contract
 
 The accepted contract under [Sprint 5 tracker #102](https://github.com/bbubb/squadsync/issues/102) and [architecture gate #103](https://github.com/bbubb/squadsync/issues/103) separates person-level soccer attributes, team-context roster data, and match availability.
+
+### TeamRoleAssignment
+
+A period in which a Team membership carries one fixed role. Each assignment has its own identifier and UTC timestamps.
 
 ### PlayerProfile
 
@@ -245,9 +224,11 @@ RosterEntry
 - TeamMembershipId: Guid
 - JerseyNumber: string?
 - RosterStatus: RosterStatus
+- AddedAtUtc: DateTimeOffset
+- RemovedAtUtc: DateTimeOffset?
 ```
 
-- A `TeamMembership` may have at most one optional `RosterEntry`.
+- A `TeamMembership` may have at most one current `RosterEntry` and retain earlier entries.
 - `Id` and `TeamMembershipId` are application-assigned and must not be `Guid.Empty`.
 - Do not duplicate `PersonId` or `TeamId`; `TeamMembership` remains the only `Person`-to-`Team` relationship.
 - `JerseyNumber` is an optional label containing 1–3 ASCII digits when supplied. Preserve legitimate formatting such as `00`. Whitespace is not meaningful and must not be persisted.
@@ -257,18 +238,18 @@ RosterEntry
 
 ### Persistence and Enforcement Boundary
 
-Following [ADR 0003](../adr/0003-use-explicit-membership-model.md) and [ADR 0005](../adr/0005-ef-core-npgsql-persistence.md), Domain remains EF-independent and Infrastructure owns explicit one-to-one mappings and migrations:
+Following [ADR 0003](../adr/0003-use-explicit-membership-model.md) and [ADR 0005](../adr/0005-ef-core-npgsql-persistence.md), Domain remains EF-independent and Infrastructure owns explicit mappings and migrations:
 
 - `PlayerProfile.PersonId` is a foreign key to `Person` with a unique constraint or unique index, enforcing one optional profile per person.
-- `RosterEntry.TeamMembershipId` is a foreign key to `TeamMembership` with a unique constraint or unique index, enforcing one optional roster entry per membership.
+- `RosterEntry.TeamMembershipId` is a foreign key to `TeamMembership` with a partial unique index enforcing one current roster entry per membership.
 - Both relationships use restrictive/no-cascade deletion: deleting a referenced `Person` or `TeamMembership` must not implicitly delete its profile or roster entry.
 - PostgreSQL enforces these structural foreign-key and uniqueness rules.
 
-Player-role eligibility is a business/use-case invariant: only a membership whose `TeamRole` is `Player` may receive a `RosterEntry`. The Application `AddPlayerToRoster` use case loads the membership and validates its role before creating the roster entry. Do not create a cross-table database constraint for role eligibility. Phase 2 persistence tests may prove structural persistence independently; Application unit and PostgreSQL use-case tests prove Player-role eligibility.
+Roster creation requires a current membership and current Player assignment. Standalone creation checks eligibility under the same PostgreSQL membership lock used by connected Add Player. Connected Add Player creates the Player assignment when needed. PostgreSQL enforces relationships and current uniqueness.
 
 ### Deferred Concerns
 
-Statistics, `CoachProfile`, authentication/account work, match availability, and formation/lineup implementation remain deferred. HTTP CRUD remains deferred. Application owns the concrete `IRosterPersistence` contract for `AddPlayerToRoster`; Infrastructure implements it. No generic repository is introduced.
+Statistics, `CoachProfile`, authentication/account work, match availability, and formation/lineup implementation remain deferred. The Development-only routes support creation and current reads. Later issues cover roster editing and termination. Application owns the concrete `IRosterPersistence` contract for `AddPlayerToRoster`; Infrastructure implements it. No generic repository is introduced.
 
 ## Integration Boundary Concepts
 

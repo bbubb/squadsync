@@ -2,7 +2,8 @@ namespace SquadSync.Domain;
 
 public sealed class RosterEntry
 {
-    public RosterEntry(Guid id, Guid teamMembershipId, string? jerseyNumber, RosterStatus rosterStatus)
+    public RosterEntry(Guid id, Guid teamMembershipId, string? jerseyNumber, RosterStatus rosterStatus,
+        DateTimeOffset addedAtUtc, DateTimeOffset? removedAtUtc = null)
     {
         if (id == Guid.Empty)
         {
@@ -31,6 +32,10 @@ public sealed class RosterEntry
         TeamMembershipId = teamMembershipId;
         JerseyNumber = jerseyNumber;
         RosterStatus = rosterStatus;
+        AddedAtUtc = addedAtUtc.ToUniversalTime();
+        RemovedAtUtc = removedAtUtc?.ToUniversalTime();
+        if (RemovedAtUtc < AddedAtUtc)
+            throw new ArgumentOutOfRangeException(nameof(removedAtUtc), "Roster participation cannot end before it starts.");
     }
 
     public Guid Id { get; }
@@ -40,4 +45,6 @@ public sealed class RosterEntry
     public string? JerseyNumber { get; }
 
     public RosterStatus RosterStatus { get; }
+    public DateTimeOffset AddedAtUtc { get; }
+    public DateTimeOffset? RemovedAtUtc { get; }
 }

@@ -1,3 +1,4 @@
+using static SquadSync.IntegrationTests.ParticipationFixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,49 +10,56 @@ using Xunit;
 
 namespace SquadSync.IntegrationTests;
 
+[Collection("Transactional HTTP database")]
 public class RosterPersistenceTests
 {
-    [Theory]
-    [InlineData(PostgresErrorCodes.UniqueViolation, "IX_RosterEntries_TeamMembershipId", true)]
+    [DatabaseTheory]
+    [Trait("Category", "Database")]
+    [InlineData(PostgresErrorCodes.UniqueViolation, "IX_RosterEntries_CurrentTeamMembershipId", true)]
     [InlineData(PostgresErrorCodes.ForeignKeyViolation, "FK_RosterEntries_TeamMemberships_TeamMembershipId", false)]
     [InlineData(PostgresErrorCodes.UniqueViolation, "PK_RosterEntries", true)]
     public async Task KnownConstraintRaces_AreTranslatedAndFailedInsertDetached(string code, string constraint, bool conflict)
     {
         var failure = DatabaseFailure(code, constraint);
         var interceptor = new FailingSave(failure);
-        await using var context = CreateContext(interceptor);
-        var membership = new RosterEntry(Guid.NewGuid(), Guid.NewGuid(), "007", RosterStatus.Active);
-        var actual = await Assert.ThrowsAnyAsync<Exception>(() => new EfRosterPersistence(context).AddEntryAsync(membership));
-        if (conflict) Assert.IsType<RosterEntryConflictException>(actual);
-        else Assert.IsType<RosterMembershipNotFoundException>(actual);
-        Assert.Same(failure, actual.InnerException);
-        Assert.Equal(EntityState.Detached, context.Entry(membership).State);
-        Assert.DoesNotContain("private-provider-detail", actual.Message);
+        await WithEligibleEntryAsync(interceptor, async (context, entry) =>
+        {
+            var actual = await Assert.ThrowsAnyAsync<Exception>(() => new EfRosterPersistence(context).AddEntryAsync(entry));
+            if (conflict) Assert.IsType<RosterEntryConflictException>(actual);
+            else Assert.IsType<RosterMembershipNotFoundException>(actual);
+            Assert.Same(failure, actual.InnerException);
+            Assert.Equal(EntityState.Detached, context.Entry(entry).State);
+            Assert.DoesNotContain("private-provider-detail", actual.Message);
+        });
     }
 
-    [Theory]
+    [DatabaseTheory]
+    [Trait("Category", "Database")]
     [InlineData(PostgresErrorCodes.UniqueViolation, "PK_Unrelated")]
     [InlineData(PostgresErrorCodes.UniqueViolation, "unrelated_index")]
     [InlineData(PostgresErrorCodes.ForeignKeyViolation, "unrelated_fk")]
-    [InlineData(PostgresErrorCodes.CheckViolation, "IX_RosterEntries_TeamMembershipId")]
+    [InlineData(PostgresErrorCodes.CheckViolation, "IX_RosterEntries_CurrentTeamMembershipId")]
     public async Task UnrelatedDatabaseFailures_PropagateUnchanged(string code, string constraint)
     {
         var failure = DatabaseFailure(code, constraint);
-        await using var context = CreateContext(new FailingSave(failure));
-        Assert.Same(failure, await Assert.ThrowsAsync<DbUpdateException>(() => new EfRosterPersistence(context)
-            .AddEntryAsync(new RosterEntry(Guid.NewGuid(), Guid.NewGuid(), "007", RosterStatus.Active))));
+        await WithEligibleEntryAsync(new FailingSave(failure), async (context, entry) =>
+            Assert.Same(failure, await Assert.ThrowsAsync<DbUpdateException>(() =>
+                new EfRosterPersistence(context).AddEntryAsync(entry))));
     }
 
-    [Fact]
+    [DatabaseFact]
+    [Trait("Category", "Database")]
     public async Task SaveCancellation_PropagatesWithOriginalToken()
     {
         using var source = new CancellationTokenSource();
         var failure = new OperationCanceledException(source.Token);
         var interceptor = new FailingSave(failure);
-        await using var context = CreateContext(interceptor);
-        Assert.Same(failure, await Assert.ThrowsAsync<OperationCanceledException>(() => new EfRosterPersistence(context)
-            .AddEntryAsync(new RosterEntry(Guid.NewGuid(), Guid.NewGuid(), "007", RosterStatus.Active), source.Token)));
-        Assert.Equal(source.Token, interceptor.Token);
+        await WithEligibleEntryAsync(interceptor, async (context, entry) =>
+        {
+            Assert.Same(failure, await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                new EfRosterPersistence(context).AddEntryAsync(entry, source.Token)));
+            Assert.Equal(source.Token, interceptor.Token);
+        });
     }
 
     [DatabaseFact]
@@ -64,11 +72,11 @@ public class RosterPersistenceTests
         var person = new Person(Guid.NewGuid(), "Alex", "Projection");
         var coach = new Person(Guid.NewGuid(), "Chris", "Coach");
         var team = new Team(Guid.NewGuid(), "Roster Projection Test");
-        var playerMembership = new TeamMembership(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player);
-        var coachMembership = new TeamMembership(Guid.NewGuid(), coach.Id, team.Id, TeamRole.Coach);
-        var entry = new RosterEntry(Guid.NewGuid(), playerMembership.Id, "007", RosterStatus.Suspended);
+        var playerMembership = MembershipWithRole(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player);
+        var coachMembership = MembershipWithRole(Guid.NewGuid(), coach.Id, team.Id, TeamRole.Coach);
+        var entry = new RosterEntry(Guid.NewGuid(), playerMembership.Id, "007", RosterStatus.Suspended, DateTimeOffset.UnixEpoch);
         // Structural persistence permits this; reads must still filter non-Players.
-        var invalidEntry = new RosterEntry(Guid.NewGuid(), coachMembership.Id, null, RosterStatus.Active);
+        var invalidEntry = new RosterEntry(Guid.NewGuid(), coachMembership.Id, null, RosterStatus.Active, DateTimeOffset.UnixEpoch);
         await using (var transaction = await context.Database.BeginTransactionAsync())
         {
             context.People.AddRange(person, coach);
@@ -97,17 +105,29 @@ public class RosterPersistenceTests
     private static DbUpdateException DatabaseFailure(string code, string constraint)
         => new("private-provider-detail", new PostgresException("private-provider-detail", "ERROR", "ERROR", code, constraintName: constraint));
 
-    private static SquadSyncDbContext CreateContext(FailingSave interceptor)
-        => new(new DbContextOptionsBuilder<SquadSyncDbContext>().UseNpgsql("Host=localhost;Database=unused")
-            .AddInterceptors(interceptor).Options);
+    private static Task WithEligibleEntryAsync(FailingSave interceptor, Func<SquadSyncDbContext, RosterEntry, Task> test)
+        => new TransactionalHttpDatabase().RunAsync(async (_, context) =>
+        {
+            var person = new Person(Guid.NewGuid(), "Adapter", "Test");
+            var team = new Team(Guid.NewGuid(), "Roster Adapter");
+            var membership = MembershipWithRole(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player);
+            context.AddRange(person, team, membership);
+            await context.SaveChangesAsync();
+            context.ChangeTracker.Clear();
+            interceptor.Enabled = true;
+            await test(context, new RosterEntry(Guid.NewGuid(), membership.Id, "007", RosterStatus.Active,
+                DateTimeOffset.UnixEpoch));
+        }, interceptor);
 
-    // Exercise the real adapter's SaveChanges exception filters without opening a database connection.
+    // Inject the failure at SaveChanges after real PostgreSQL eligibility and locking.
     private sealed class FailingSave(Exception failure) : SaveChangesInterceptor
     {
+        public bool Enabled { get; set; }
         public CancellationToken Token { get; private set; }
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
+            if (!Enabled) return ValueTask.FromResult(result);
             Token = cancellationToken;
             throw failure;
         }

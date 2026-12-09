@@ -1,3 +1,4 @@
+using static SquadSync.UnitTests.ParticipationFixtures;
 using SquadSync.Application.Memberships;
 using SquadSync.Application.Rosters;
 using SquadSync.Domain;
@@ -90,11 +91,11 @@ public class RosterHttpUseCaseTests
         Assert.Empty(fake.Tokens);
     }
 
-    private static CreateRosterEntry Create(Persistence fake) => new(new AddPlayerToRoster(fake), fake);
+    private static CreateRosterEntry Create(Persistence fake) => new(new AddPlayerToRoster(fake, TimeProvider.System), fake, TimeProvider.System);
 
     private sealed class Persistence : IRosterPersistence, IRosterQueries, IMembershipPersistence
     {
-        public TeamMembership Membership { get; } = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), TeamRole.Player);
+        public TeamMembership Membership { get; } = MembershipWithRole(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), TeamRole.Player);
         public RosterEntry? Saved { get; private set; }
         public List<CancellationToken> Tokens { get; } = new();
         public (Guid TeamId, Guid EntryId) Lookup { get; private set; }
@@ -116,7 +117,7 @@ public class RosterHttpUseCaseTests
         {
             Tokens.Add(cancellationToken);
             return Task.FromResult(teamId != Membership.TeamId || id != Membership.Id ? null
-                : new MembershipDetails(id, teamId, new MembershipPerson(Membership.PersonId, "Alex", "Player"), TeamRole.Player));
+                : new MembershipDetails(id, teamId, new MembershipPerson(Membership.PersonId, "Alex", "Player"), ReadRoles(Membership)));
         }
 
         public Task<RosterDetails?> GetByIdAsync(Guid teamId, Guid id, CancellationToken cancellationToken = default)

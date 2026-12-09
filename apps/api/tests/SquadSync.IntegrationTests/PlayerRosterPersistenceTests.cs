@@ -1,3 +1,4 @@
+using static SquadSync.IntegrationTests.ParticipationFixtures;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SquadSync.Domain;
@@ -69,16 +70,16 @@ public class PlayerRosterPersistenceTests
         var person = new Person(Guid.NewGuid(), "Roster", "Validation");
         var team = new Team(Guid.NewGuid(), "Roster Persistence Validation");
         // Role eligibility belongs to Application; persistence only enforces structural relationships.
-        var membership = new TeamMembership(Guid.NewGuid(), person.Id, team.Id, TeamRole.AssistantCoach);
-        var entry = new RosterEntry(Guid.NewGuid(), membership.Id, "007", RosterStatus.Reserved);
-        var duplicate = new RosterEntry(Guid.NewGuid(), membership.Id, null, RosterStatus.Active);
+        var membership = MembershipWithRole(Guid.NewGuid(), person.Id, team.Id, TeamRole.AssistantCoach);
+        var entry = new RosterEntry(Guid.NewGuid(), membership.Id, "007", RosterStatus.Reserved, DateTimeOffset.UnixEpoch);
+        var duplicate = new RosterEntry(Guid.NewGuid(), membership.Id, null, RosterStatus.Active, DateTimeOffset.UnixEpoch);
 
         await using (var transaction = await dbContext.Database.BeginTransactionAsync())
         {
             dbContext.People.Add(person);
             dbContext.Teams.Add(team);
             dbContext.TeamMemberships.Add(membership);
-            Assert.Equal(3, await dbContext.SaveChangesAsync());
+            Assert.Equal(4, await dbContext.SaveChangesAsync());
             dbContext.RosterEntries.Add(entry);
             Assert.Equal(1, await dbContext.SaveChangesAsync());
             dbContext.ChangeTracker.Clear();
@@ -98,7 +99,7 @@ public class PlayerRosterPersistenceTests
             var exception = await Assert.ThrowsAsync<DbUpdateException>(() => dbContext.SaveChangesAsync());
             var postgresException = Assert.IsType<PostgresException>(exception.InnerException);
             Assert.Equal(PostgresErrorCodes.UniqueViolation, postgresException.SqlState);
-            Assert.Equal("IX_RosterEntries_TeamMembershipId", postgresException.ConstraintName);
+            Assert.Equal("IX_RosterEntries_CurrentTeamMembershipId", postgresException.ConstraintName);
             await transaction.RollbackAsync();
         }
 

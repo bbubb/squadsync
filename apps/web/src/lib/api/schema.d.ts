@@ -929,7 +929,7 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
-    /** @description Supply exactly one non-null personId or newPerson. Reuses an unrostered Player membership; staff and duplicate roster entries conflict. No PlayerProfile is created. */
+    /** @description Supply exactly one non-null personId or newPerson. Reuses the current membership, assigns Player if needed, and preserves other roles. An existing current roster entry conflicts. PlayerProfile creation is separate. */
     AddPlayerRequest: {
       /** Format: uuid */
       personId?: string | null;
@@ -941,7 +941,8 @@ export interface components {
     CreateMembershipRequest: {
       /** Format: uuid */
       personId: string;
-      teamRole: string;
+      /** @description Supply distinct canonical role names. An empty array creates a membership with zero roles. */
+      teamRoles: ("Owner" | "Coach" | "AssistantCoach" | "Manager" | "Player" | "Viewer")[];
     };
     CreatePersonRequest: {
       firstName: string;
@@ -975,6 +976,11 @@ export interface components {
       /** Format: uuid */
       teamId: string;
       person: components["schemas"]["MembershipPersonResponse"];
+      roleAssignments: components["schemas"]["MembershipRoleAssignmentResponse"][];
+    };
+    MembershipRoleAssignmentResponse: {
+      /** Format: uuid */
+      id: string;
       teamRole: string;
     };
     PersonCandidatePageResponse: {

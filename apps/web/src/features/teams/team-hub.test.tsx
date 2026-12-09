@@ -17,7 +17,10 @@ const memberships = [
     id: "5d2f687c-78fd-43e9-a0e2-ab7d73ed83ad",
     teamId: teamA,
     person: { id: "2cfeea39-8f80-4266-bdd4-8ac5b6ba0abd", firstName: "Alex", lastName: "Rivera" },
-    teamRole: "Coach",
+    roleAssignments: [
+      { id: "assignment-1", teamRole: "Coach" },
+      { id: "assignment-2", teamRole: "Player" },
+    ],
   },
 ] satisfies paths["/api/teams/{teamId}/memberships"]["get"]["responses"][200]["content"]["application/json"];
 const roster = [
@@ -92,7 +95,7 @@ test("deep-linked Overview has keyboard navigation in the existing sidebar and h
   expect(screen.getByRole("link", { name: /All Teams/ })).toHaveFocus();
   expect(await screen.findByLabelText("Memberships: 1")).toBeVisible();
   expect(await screen.findByLabelText("Roster entries: 2")).toBeVisible();
-  expect(screen.getByText("Total roster entries across all statuses.")).toBeVisible();
+  expect(screen.getByText("Current roster entries across all statuses.")).toBeVisible();
   expect(screen.queryByText("Alex")).not.toBeInTheDocument();
 });
 

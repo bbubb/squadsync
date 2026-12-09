@@ -46,7 +46,11 @@ if (builder.Environment.IsDevelopment())
     builder.Services.AddScoped<CreateRosterEntry>();
     builder.Services.AddScoped<GetRosterEntry>();
     builder.Services.AddScoped<GetTeamRoster>();
-    builder.Services.AddSwaggerGen(options => options.SchemaFilter<SquadSync.Api.Rosters.AddPlayerRequestSchemaFilter>());
+    builder.Services.AddSwaggerGen(options =>
+    {
+        options.SchemaFilter<SquadSync.Api.Rosters.AddPlayerRequestSchemaFilter>();
+        options.SchemaFilter<SquadSync.Api.Memberships.CreateMembershipRequestSchemaFilter>();
+    });
 }
 
 var app = builder.Build();

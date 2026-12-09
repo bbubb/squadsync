@@ -71,7 +71,7 @@ public class HealthEndpointTests
 
         Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", dbContext.Database.ProviderName);
         Assert.Equal(
-            [nameof(Person), nameof(PlayerProfile), nameof(RosterEntry), nameof(Team), nameof(TeamMembership)],
+            [nameof(Person), nameof(PlayerProfile), nameof(RosterEntry), nameof(Team), nameof(TeamMembership), nameof(TeamRoleAssignment)],
             model.GetEntityTypes().Select(entityType => entityType.ClrType.Name).OrderBy(name => name));
 
         var person = model.FindEntityType(typeof(Person))!;
@@ -90,12 +90,12 @@ public class HealthEndpointTests
 
         var membership = model.FindEntityType(typeof(TeamMembership))!;
         Assert.Equal(
-            ["Id", "PersonId", "TeamId", "TeamRole"],
+            ["EndedAtUtc", "Id", "JoinedAtUtc", "PersonId", "TeamId"],
             membership.GetProperties().Select(property => property.Name).OrderBy(name => name));
         Assert.Equal("Id", membership.FindPrimaryKey()!.Properties.Single().Name);
         Assert.Equal(ValueGenerated.Never, membership.FindProperty(nameof(TeamMembership.Id))!.ValueGenerated);
-        Assert.All(membership.GetProperties(), property => Assert.False(property.IsNullable));
-        Assert.Empty(membership.GetNavigations());
+        Assert.Equal("EndedAtUtc", Assert.Single(membership.GetProperties(), property => property.IsNullable).Name);
+        Assert.Equal(nameof(TeamMembership.RoleAssignments), Assert.Single(membership.GetNavigations()).Name);
 
         var foreignKeys = membership.GetForeignKeys().ToArray();
         Assert.Equal(2, foreignKeys.Length);
@@ -113,7 +113,7 @@ public class HealthEndpointTests
         Assert.Contains(membership.GetIndexes(), index => index.IsUnique &&
             index.Properties.Select(property => property.Name)
                 .SequenceEqual([nameof(TeamMembership.PersonId), nameof(TeamMembership.TeamId)]));
-        Assert.Equal(typeof(string), membership.FindProperty(nameof(TeamMembership.TeamRole))!
+        Assert.Equal(typeof(string), model.FindEntityType(typeof(TeamRoleAssignment))!.FindProperty(nameof(TeamRoleAssignment.TeamRole))!
             .GetTypeMapping().Converter!.ProviderClrType);
     }
 }

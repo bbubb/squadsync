@@ -12,6 +12,8 @@ public sealed class SquadSyncDbContext(DbContextOptions<SquadSyncDbContext> opti
 
     public DbSet<TeamMembership> TeamMemberships => Set<TeamMembership>();
 
+    public DbSet<TeamRoleAssignment> TeamRoleAssignments => Set<TeamRoleAssignment>();
+
     public DbSet<PlayerProfile> PlayerProfiles => Set<PlayerProfile>();
 
     public DbSet<RosterEntry> RosterEntries => Set<RosterEntry>();

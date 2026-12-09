@@ -1,3 +1,4 @@
+using static SquadSync.IntegrationTests.ParticipationFixtures;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
@@ -337,7 +338,7 @@ public class RostersEndpointTests
         public IHttpContextAccessor? ContextAccessor { get; set; }
 
         public Persistence(TeamRole role = TeamRole.Player)
-            => Membership = new TeamMembership(Guid.NewGuid(), Person.Id, Team.Id, role);
+            => Membership = MembershipWithRole(Guid.NewGuid(), Person.Id, Team.Id, role);
 
         private void Visit(CancellationToken token, bool fail = false)
         {
@@ -377,7 +378,7 @@ public class RostersEndpointTests
         {
             Visit(cancellationToken, fail: true);
             Entries.TryGetValue(id, out var entry);
-            return Task.FromResult(entry is null || teamId != Team.Id || Membership.TeamRole != TeamRole.Player ? null
+            return Task.FromResult(entry is null || teamId != Team.Id || !Membership.HasCurrentRole(TeamRole.Player) ? null
                 : new RosterDetails(entry.Id, entry.TeamMembershipId,
                     new RosterPerson(Person.Id, Person.FirstName, Person.LastName), entry.JerseyNumber, entry.RosterStatus));
         }
@@ -387,7 +388,7 @@ public class RostersEndpointTests
             Visit(token);
             return Task.FromResult(teamId != Team.Id || id != Membership.Id ? null
                 : new MembershipDetails(Membership.Id, Team.Id,
-                    new MembershipPerson(Person.Id, Person.FirstName, Person.LastName), Membership.TeamRole));
+                    new MembershipPerson(Person.Id, Person.FirstName, Person.LastName), ReadRoles(Membership)));
         }
 
         public Task<Team?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
@@ -399,7 +400,7 @@ public class RostersEndpointTests
         Task<IReadOnlyList<RosterDetails>> IRosterQueries.GetByTeamIdAsync(Guid teamId, CancellationToken cancellationToken)
         {
             Visit(cancellationToken, fail: true);
-            IReadOnlyList<RosterDetails> result = teamId != Team.Id || Membership.TeamRole != TeamRole.Player ? []
+            IReadOnlyList<RosterDetails> result = teamId != Team.Id || !Membership.HasCurrentRole(TeamRole.Player) ? []
                 : CollectionResults ?? Entries.Values.Select(entry => new RosterDetails(entry.Id, entry.TeamMembershipId,
                     new RosterPerson(Person.Id, Person.FirstName, Person.LastName), entry.JerseyNumber, entry.RosterStatus)).ToArray();
             return Task.FromResult(result);

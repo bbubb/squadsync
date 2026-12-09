@@ -15,9 +15,10 @@ internal sealed class TeamMembershipConfiguration : IEntityTypeConfiguration<Tea
             .IsRequired();
         builder.Property(membership => membership.TeamId)
             .IsRequired();
-        builder.Property(membership => membership.TeamRole)
-            .HasConversion<string>()
-            .IsRequired();
+        builder.Property(membership => membership.JoinedAtUtc);
+        builder.Property(membership => membership.EndedAtUtc);
+        builder.ToTable(table => table.HasCheckConstraint("CK_TeamMemberships_Period",
+            "\"EndedAtUtc\" >= \"JoinedAtUtc\""));
 
         builder.HasOne<Person>()
             .WithMany()
@@ -29,6 +30,7 @@ internal sealed class TeamMembershipConfiguration : IEntityTypeConfiguration<Tea
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(membership => new { membership.PersonId, membership.TeamId })
-            .IsUnique();
+            .IsUnique().HasFilter("\"EndedAtUtc\" IS NULL");
+        builder.HasIndex(membership => membership.PersonId);
     }
 }

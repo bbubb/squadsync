@@ -1,3 +1,4 @@
+using static SquadSync.IntegrationTests.ParticipationFixtures;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
@@ -29,47 +30,70 @@ public class MembershipsEndpointTests
         var fake = new Persistence();
         await using var factory = CreateFactory(fake);
         using var client = factory.CreateClient();
-        var created = await client.PostAsJsonAsync(Route(fake.Team.Id), new { personId = fake.Person.Id, teamRole = role });
+        var created = await client.PostAsJsonAsync(Route(fake.Team.Id), new { personId = fake.Person.Id, teamRoles = new[] { role } });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var membership = (await created.Content.ReadFromJsonAsync<MembershipResponse>())!;
         Assert.NotEqual(Guid.Empty, membership.Id);
         Assert.Equal(fake.Team.Id, membership.TeamId);
         Assert.Equal(new MembershipPersonResponse(fake.Person.Id, "Alex", "Player"), membership.Person);
-        Assert.Equal(role, membership.TeamRole);
+        Assert.Equal(role, Assert.Single(membership.RoleAssignments).TeamRole);
         Assert.Equal($"{Route(fake.Team.Id)}/{membership.Id}", created.Headers.Location!.AbsolutePath);
         var retrieved = await client.GetAsync(created.Headers.Location);
         Assert.Equal(HttpStatusCode.OK, retrieved.StatusCode);
         var body = await retrieved.Content.ReadAsStringAsync();
-        Assert.Equal(membership, JsonSerializer.Deserialize<MembershipResponse>(body, JsonSerializerOptions.Web));
+        var read = JsonSerializer.Deserialize<MembershipResponse>(body, JsonSerializerOptions.Web)!;
+        Assert.Equal(membership with { RoleAssignments = read.RoleAssignments }, read);
+        Assert.Equal(membership.RoleAssignments.ToArray(), read.RoleAssignments.ToArray());
         var json = JsonSerializer.Deserialize<JsonElement>(body);
-        Assert.Equal(new[] { "id", "person", "teamId", "teamRole" }, json.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(new[] { "id", "person", "roleAssignments", "teamId" }, json.EnumerateObject().Select(p => p.Name).Order());
         Assert.Equal(new[] { "firstName", "id", "lastName" }, json.GetProperty("person").EnumerateObject().Select(p => p.Name).Order());
         Assert.Single(fake.Memberships);
 
         await AssertProblem(await client.GetAsync($"{Route(Guid.NewGuid())}/{membership.Id}"), HttpStatusCode.NotFound);
-        await AssertProblem(await client.PostAsJsonAsync(Route(fake.Team.Id), new { personId = fake.Person.Id, teamRole = "Coach" }), HttpStatusCode.Conflict);
+        await AssertProblem(await client.PostAsJsonAsync(Route(fake.Team.Id), new { personId = fake.Person.Id, teamRoles = new[] { "Coach" } }), HttpStatusCode.Conflict);
         Assert.Single(fake.Memberships);
+    }
+
+    [Fact]
+    public async Task Create_MultipleRolesReturnsCanonicalOrderAndStableAssignmentIds()
+    {
+        var fake = new Persistence();
+        await using var factory = CreateFactory(fake);
+        using var client = factory.CreateClient();
+        using var created = await client.PostAsJsonAsync(Route(fake.Team.Id),
+            new { personId = fake.Person.Id, teamRoles = new[] { "Player", "Coach" } });
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var membership = (await created.Content.ReadFromJsonAsync<MembershipResponse>())!;
+        Assert.Equal(new[] { "Coach", "Player" }, membership.RoleAssignments.Select(role => role.TeamRole));
+        Assert.All(membership.RoleAssignments, role => Assert.NotEqual(Guid.Empty, role.Id));
+        Assert.Equal(2, membership.RoleAssignments.Select(role => role.Id).Distinct().Count());
+        var read = (await client.GetFromJsonAsync<MembershipResponse>(created.Headers.Location))!;
+        Assert.Equal(membership.RoleAssignments.ToArray(), read.RoleAssignments.ToArray());
     }
 
     [Theory]
     [InlineData("{}")]
     [InlineData("null")]
     [InlineData("")]
-    [InlineData("{\"teamRole\":")]
+    [InlineData("{\"teamRoles\":")]
     [InlineData("{\"personId\":\"PERSON\"}")]
-    [InlineData("{\"personId\":\"PERSON\",\"teamRole\":null}")]
-    [InlineData("{\"personId\":\"PERSON\",\"teamRole\":0}")]
-    [InlineData("{\"personId\":\"PERSON\",\"teamRole\":\"0\"}")]
-    [InlineData("{\"personId\":\"PERSON\",\"teamRole\":\"player\"}")]
-    [InlineData("{\"personId\":\"PERSON\",\"teamRole\":\"Unknown\"}")]
-    [InlineData("{\"personId\":\"PERSON\",\"teamRole\":\" Player\"}")]
-    [InlineData("{\"personId\":\"PERSON\",\"teamRole\":\"Player\\n\"}")]
-    [InlineData("{\"personId\":\"PERSON\",\"teamRole\":\"Owner, Player\"}")]
-    [InlineData("{\"personId\":\"PERSON\",\"teamRole\":\"\"}")]
-    [InlineData("{\"personId\":null,\"teamRole\":\"Player\"}")]
-    [InlineData("{\"teamRole\":\"Player\"}")]
-    [InlineData("{\"personId\":\"not-a-guid\",\"teamRole\":\"Player\"}")]
-    [InlineData("{\"personId\":\"00000000-0000-0000-0000-000000000000\",\"teamRole\":\"Player\"}")]
+    [InlineData("{\"personId\":\"PERSON\",\"teamRoles\":null}")]
+    [InlineData("{\"personId\":\"PERSON\",\"teamRoles\":[null]}")]
+    [InlineData("{\"personId\":\"PERSON\",\"teamRoles\":[\"Coach\",\"Coach\"]}")]
+    [InlineData("{\"personId\":\"PERSON\",\"teamRole\":\"Player\"}")]
+    [InlineData("{\"personId\":\"PERSON\",\"teamRoles\":[0]}")]
+    [InlineData("{\"personId\":\"PERSON\",\"teamRoles\":[\"0\"]}")]
+    [InlineData("{\"personId\":\"PERSON\",\"teamRoles\":[\"player\"]}")]
+    [InlineData("{\"personId\":\"PERSON\",\"teamRoles\":[\"Unknown\"]}")]
+    [InlineData("{\"personId\":\"PERSON\",\"teamRoles\":[\" Player\"]}")]
+    [InlineData("{\"personId\":\"PERSON\",\"teamRoles\":[\"Player\\n\"]}")]
+    [InlineData("{\"personId\":\"PERSON\",\"teamRoles\":[\"Owner, Player\"]}")]
+    [InlineData("{\"personId\":\"PERSON\",\"teamRoles\":[\"\"]}")]
+    [InlineData("{\"personId\":null,\"teamRoles\":[\"Player\"]}")]
+    [InlineData("{\"teamRoles\":[\"Player\"]}")]
+    [InlineData("{\"personId\":\"not-a-guid\",\"teamRoles\":[\"Player\"]}")]
+    [InlineData("{\"personId\":\"00000000-0000-0000-0000-000000000000\",\"teamRoles\":[\"Player\"]}")]
     public async Task InvalidPayload_ReturnsValidationProblemBeforePersistence(string payload)
     {
         var fake = new Persistence();
@@ -91,7 +115,7 @@ public class MembershipsEndpointTests
         await using var factory = CreateFactory(fake);
         using var client = factory.CreateClient();
         await AssertProblem(await client.PostAsJsonAsync($"/api/teams/{id}/memberships",
-            new { personId = fake.Person.Id, teamRole = "Player" }), HttpStatusCode.BadRequest);
+            new { personId = fake.Person.Id, teamRoles = new[] { "Player" } }), HttpStatusCode.BadRequest);
         await AssertProblem(await client.GetAsync($"/api/teams/{id}/memberships/{Guid.NewGuid()}"), HttpStatusCode.BadRequest);
         await AssertProblem(await client.GetAsync($"{Route(fake.Team.Id)}/{id}"), HttpStatusCode.BadRequest);
         await AssertProblem(await client.GetAsync($"/api/teams/{id}/memberships"), HttpStatusCode.BadRequest);
@@ -105,9 +129,9 @@ public class MembershipsEndpointTests
         await using var factory = CreateFactory(fake);
         using var client = factory.CreateClient();
         await AssertProblem(await client.PostAsJsonAsync(Route(Guid.NewGuid()),
-            new { personId = fake.Person.Id, teamRole = "Player" }), HttpStatusCode.NotFound);
+            new { personId = fake.Person.Id, teamRoles = new[] { "Player" } }), HttpStatusCode.NotFound);
         await AssertProblem(await client.PostAsJsonAsync(Route(fake.Team.Id),
-            new { personId = Guid.NewGuid(), teamRole = "Player" }), HttpStatusCode.NotFound);
+            new { personId = Guid.NewGuid(), teamRoles = new[] { "Player" } }), HttpStatusCode.NotFound);
         await AssertProblem(await client.GetAsync($"{Route(fake.Team.Id)}/{Guid.NewGuid()}"), HttpStatusCode.NotFound);
         Assert.Empty(fake.Memberships);
     }
@@ -122,7 +146,7 @@ public class MembershipsEndpointTests
         await using var factory = CreateFactory(fake);
         using var client = factory.CreateClient();
         await AssertProblem(await client.PostAsJsonAsync(Route(fake.Team.Id),
-            new { personId = fake.Person.Id, teamRole = "Player" }), (HttpStatusCode)status);
+            new { personId = fake.Person.Id, teamRoles = new[] { "Player" } }), (HttpStatusCode)status);
         Assert.Empty(fake.Memberships);
     }
 
@@ -144,7 +168,7 @@ public class MembershipsEndpointTests
         await using var factory = CreateFactory(fake);
         using var client = factory.CreateClient();
         var response = create
-            ? await client.PostAsJsonAsync(Route(fake.Team.Id), new { personId = fake.Person.Id, teamRole = "Player" })
+            ? await client.PostAsJsonAsync(Route(fake.Team.Id), new { personId = fake.Person.Id, teamRoles = new[] { "Player" } })
             : await client.GetAsync($"{Route(fake.Team.Id)}/{Guid.NewGuid()}");
         Assert.Equal(499, (int)response.StatusCode);
         Assert.Equal(string.Empty, await response.Content.ReadAsStringAsync());
@@ -160,7 +184,7 @@ public class MembershipsEndpointTests
         await using var factory = CreateFactory(fake, environment);
         using var client = factory.CreateClient();
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(Route(fake.Team.Id),
-            new { personId = fake.Person.Id, teamRole = "Player" })).StatusCode);
+            new { personId = fake.Person.Id, teamRoles = new[] { "Player" } })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"{Route(fake.Team.Id)}/{Guid.NewGuid()}")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Route(fake.Team.Id))).StatusCode);
@@ -194,9 +218,9 @@ public class MembershipsEndpointTests
     public async Task GetByTeamId_ExistingTeamWithMemberships_ReturnsMembershipsResponses()
     {
         var fake = new Persistence();
-        var membership1 = new TeamMembership(Guid.NewGuid(), fake.Person.Id, fake.Team.Id, TeamRole.Coach);
+        var membership1 = MembershipWithRole(Guid.NewGuid(), fake.Person.Id, fake.Team.Id, TeamRole.Coach);
         fake.Memberships.TryAdd(membership1.Id, membership1);
-        var otherMembership = new TeamMembership(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), TeamRole.Player); // Different person/team, should not be returned
+        var otherMembership = MembershipWithRole(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), TeamRole.Player); // Different person/team, should not be returned
         Assert.True(fake.Memberships.TryAdd(otherMembership.Id, otherMembership));
         await using var factory = CreateFactory(fake);
         using var client = factory.CreateClient();
@@ -211,7 +235,7 @@ public class MembershipsEndpointTests
         Assert.Equal(membership1.PersonId, membershipResponse.Person.Id);
         Assert.Equal("Alex", membershipResponse.Person.FirstName);
         Assert.Equal("Player", membershipResponse.Person.LastName);
-        Assert.Equal(membership1.TeamRole.ToString(), membershipResponse.TeamRole);
+        Assert.Equal(Assert.Single(membership1.RoleAssignments).TeamRole.ToString(), Assert.Single(membershipResponse.RoleAssignments).TeamRole);
     }
 
     private static string Route(Guid teamId) => $"/api/teams/{teamId}/memberships";
@@ -288,7 +312,7 @@ public class MembershipsEndpointTests
             Memberships.TryGetValue(membershipId, out var membership);
             return Task.FromResult(membership is null || membership.TeamId != teamId ? null
                 : new MembershipDetails(membership.Id, membership.TeamId,
-                    new MembershipPerson(Person.Id, Person.FirstName, Person.LastName), membership.TeamRole));
+                    new MembershipPerson(Person.Id, Person.FirstName, Person.LastName), ReadRoles(membership)));
         }
 
         public Task<IReadOnlyList<MembershipDetails>> GetByTeamIdAsync(Guid teamId, CancellationToken cancellationToken = default)
@@ -297,7 +321,7 @@ public class MembershipsEndpointTests
             var memberships = Memberships.Values
                 .Where(m => m.TeamId == teamId)
                 .Select(m => new MembershipDetails(m.Id, m.TeamId,
-                    new MembershipPerson(Person.Id, Person.FirstName, Person.LastName), m.TeamRole))
+                    new MembershipPerson(Person.Id, Person.FirstName, Person.LastName), ReadRoles(m)))
                 .ToList();
             return Task.FromResult<IReadOnlyList<MembershipDetails>>(memberships);
         }

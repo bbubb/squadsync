@@ -1,3 +1,4 @@
+using static SquadSync.IntegrationTests.ParticipationFixtures;
 using System.Data;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
@@ -25,7 +26,7 @@ public class TeamRosterQueryTests
         Assert.Contains("INNER JOIN \"TeamMemberships\" AS t ON r.\"TeamMembershipId\" = t.\"Id\"", capture.Sql);
         Assert.Contains("INNER JOIN \"People\" AS p ON t.\"PersonId\" = p.\"Id\"", capture.Sql);
         Assert.Contains("WHERE t.\"TeamId\" = @", capture.Sql);
-        Assert.Contains("AND t.\"TeamRole\" = 'Player'", capture.Sql);
+        Assert.Contains("\"TeamRole\" = 'Player'", capture.Sql);
         Assert.Contains("ORDER BY p.\"LastName\", p.\"FirstName\", r.\"Id\"", capture.Sql);
         Assert.DoesNotContain("WHERE r.\"RosterStatus\"", capture.Sql);
         Assert.Equal(teamId, Assert.Single(capture.Parameters));
@@ -52,20 +53,20 @@ public class TeamRosterQueryTests
             new Person(Guid.NewGuid(), "Unrostered", "Alpha"),
             new Person(Guid.NewGuid(), "Other", "Alpha")
         };
-        var memberships = people.Select((person, index) => new TeamMembership(
+        var memberships = people.Select((person, index) => MembershipWithRole(
             index == 0 ? Guid.Parse("a0000000-0000-0000-0000-000000000001") :
             index == 1 ? Guid.Parse("a0000000-0000-0000-0000-000000000002") : Guid.NewGuid(),
             person.Id, index == 6 ? otherTeam.Id : team.Id, index == 4 ? TeamRole.Coach : TeamRole.Player)).ToArray();
         // Deliberately reverse roster-ID and membership-ID ordering for the identical names.
         var entries = new[]
         {
-            new RosterEntry(Guid.Parse("b0000000-0000-0000-0000-000000000002"), memberships[0].Id, "007", RosterStatus.Active),
-            new RosterEntry(Guid.Parse("b0000000-0000-0000-0000-000000000001"), memberships[1].Id, null, RosterStatus.Reserved),
-            new RosterEntry(Guid.NewGuid(), memberships[2].Id, "12", RosterStatus.Suspended),
-            new RosterEntry(Guid.NewGuid(), memberships[3].Id, "9", RosterStatus.Active),
+            new RosterEntry(Guid.Parse("b0000000-0000-0000-0000-000000000002"), memberships[0].Id, "007", RosterStatus.Active, DateTimeOffset.UnixEpoch),
+            new RosterEntry(Guid.Parse("b0000000-0000-0000-0000-000000000001"), memberships[1].Id, null, RosterStatus.Reserved, DateTimeOffset.UnixEpoch),
+            new RosterEntry(Guid.NewGuid(), memberships[2].Id, "12", RosterStatus.Suspended, DateTimeOffset.UnixEpoch),
+            new RosterEntry(Guid.NewGuid(), memberships[3].Id, "9", RosterStatus.Active, DateTimeOffset.UnixEpoch),
             // Persistence permits this structural inconsistency; the read must exclude it.
-            new RosterEntry(Guid.NewGuid(), memberships[4].Id, null, RosterStatus.Active),
-            new RosterEntry(Guid.NewGuid(), memberships[6].Id, null, RosterStatus.Active)
+            new RosterEntry(Guid.NewGuid(), memberships[4].Id, null, RosterStatus.Active, DateTimeOffset.UnixEpoch),
+            new RosterEntry(Guid.NewGuid(), memberships[6].Id, null, RosterStatus.Active, DateTimeOffset.UnixEpoch)
         };
         await using (var transaction = await context.Database.BeginTransactionAsync())
         {

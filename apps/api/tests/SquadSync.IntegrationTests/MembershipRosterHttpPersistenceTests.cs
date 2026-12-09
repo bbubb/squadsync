@@ -25,14 +25,14 @@ public sealed class MembershipRosterHttpPersistenceTests
             var workflow = await CreateAndReadAsync(database, client, db);
             var team = workflow.Team.Id;
             var otherTeam = workflow.OtherTeam.Id;
-            var player = workflow.Memberships.First(member => member.TeamRole == "Player");
-            var coach = workflow.Memberships.Single(member => member.TeamRole == "Coach");
+            var player = workflow.Memberships.First(member => member.RoleAssignments.Any(a => a.TeamRole == "Player"));
+            var coach = workflow.Memberships.Single(member => member.RoleAssignments.Any(a => a.TeamRole == "Coach"));
             var entry = workflow.Entries[0];
 
             // Each check fingerprints every complete row, not just our new records. Real
             // duplicate inserts exercise EF savepoints inside the owned outer transaction.
             await RejectPostAsync($"/api/teams/{team}/memberships",
-                new { personId = player.Person.Id, teamRole = "Coach" }, HttpStatusCode.Conflict);
+                new { personId = player.Person.Id, teamRoles = new[] { "Coach" } }, HttpStatusCode.Conflict);
             await RejectPostAsync($"/api/teams/{team}/roster",
                 new { teamMembershipId = entry.TeamMembershipId, rosterStatus = "Active" }, HttpStatusCode.Conflict);
             await RejectPostAsync($"/api/teams/{team}/roster",
@@ -43,7 +43,7 @@ public sealed class MembershipRosterHttpPersistenceTests
             await RejectGetAsync($"/api/teams/{otherTeam}/roster/{entry.Id}", HttpStatusCode.NotFound);
 
             await RejectPostAsync($"/api/teams/{team}/memberships",
-                new { personId = "not-a-guid", teamRole = "Player" }, HttpStatusCode.BadRequest);
+                new { personId = "not-a-guid", teamRoles = new[] { "Player" } }, HttpStatusCode.BadRequest);
             await RejectPostAsync($"/api/teams/{team}/roster",
                 new { teamMembershipId = "not-a-guid", rosterStatus = "Active" }, HttpStatusCode.BadRequest);
             await RejectPostAsync($"/api/teams/{team}/roster",
@@ -116,15 +116,15 @@ public sealed class MembershipRosterHttpPersistenceTests
             Assert.Equal(last, persistedPerson.LastName);
 
             var member = await CreateAsync<MembershipResponse>(database, client, $"/api/teams/{team.Id}/memberships",
-                new { personId = person.Id, teamRole = role });
+                new { personId = person.Id, teamRoles = new[] { role } });
             Assert.Equal(team.Id, member.TeamId);
             Assert.Equal(new MembershipPersonResponse(person.Id, first, last), member.Person);
-            Assert.Equal(role, member.TeamRole);
+            Assert.Equal(role, Assert.Single(member.RoleAssignments).TeamRole);
             memberships.Add(member);
             var persistedMember = await db.TeamMemberships.AsNoTracking().SingleAsync(candidate => candidate.Id == member.Id);
             Assert.Equal(team.Id, persistedMember.TeamId);
             Assert.Equal(person.Id, persistedMember.PersonId);
-            Assert.Equal(role, persistedMember.TeamRole.ToString());
+            Assert.Equal(role, (await db.TeamRoleAssignments.SingleAsync(a => a.TeamMembershipId == persistedMember.Id)).TeamRole.ToString());
 
             if (status is null) continue;
             var entry = await CreateAsync<RosterEntryResponse>(database, client, $"/api/teams/{team.Id}/roster",
@@ -142,14 +142,14 @@ public sealed class MembershipRosterHttpPersistenceTests
 
         // The same Person can be rostered on another Team without leaking into this list.
         var otherMember = await CreateAsync<MembershipResponse>(database, client, $"/api/teams/{otherTeam.Id}/memberships",
-            new { personId = memberships[0].Person.Id, teamRole = "Player" });
+            new { personId = memberships[0].Person.Id, teamRoles = new[] { "Player" } });
         var otherEntry = await CreateAsync<RosterEntryResponse>(database, client, $"/api/teams/{otherTeam.Id}/roster",
             new { teamMembershipId = otherMember.Id, jerseyNumber = "99", rosterStatus = "Reserved" });
         Assert.Equal(otherTeam.Name, (await db.Teams.AsNoTracking().SingleAsync(candidate => candidate.Id == otherTeam.Id)).Name);
         Assert.Equal(team.Name, (await db.Teams.AsNoTracking().SingleAsync(candidate => candidate.Id == team.Id)).Name);
         var workflow = new Workflow(team, otherTeam, memberships.ToArray(), entries.ToArray());
         await AssertCollectionsAsync(database, client, workflow);
-        Assert.Equal(new[] { otherMember }, await GetAsync<MembershipResponse[]>(database, client, $"/api/teams/{otherTeam.Id}/memberships"));
+        AssertMember(otherMember, Assert.Single(await GetAsync<MembershipResponse[]>(database, client, $"/api/teams/{otherTeam.Id}/memberships")));
         Assert.Equal(new[] { otherEntry }, await GetAsync<RosterEntryResponse[]>(database, client, $"/api/teams/{otherTeam.Id}/roster"));
         Assert.Equal(database.ContextIds.Count, database.ContextIds.Distinct().Count());
         return workflow;
@@ -158,13 +158,15 @@ public sealed class MembershipRosterHttpPersistenceTests
     private static async Task AssertCollectionsAsync(TransactionalHttpDatabase database, HttpClient client, Workflow workflow)
     {
         var members = await GetAsync<MembershipResponse[]>(database, client, $"/api/teams/{workflow.Team.Id}/memberships");
-        Assert.Equal(workflow.Memberships.OrderBy(member => member.Person.LastName, StringComparer.Ordinal)
-            .ThenBy(member => member.Person.FirstName, StringComparer.Ordinal).ThenBy(member => member.Id), members);
+        var ordered = workflow.Memberships.OrderBy(member => member.Person.LastName, StringComparer.Ordinal)
+            .ThenBy(member => member.Person.FirstName, StringComparer.Ordinal).ThenBy(member => member.Id).ToArray();
+        Assert.Equal(ordered.Length, members.Length);
+        foreach (var (expected, actual) in ordered.Zip(members)) AssertMember(expected, actual);
         var roster = await GetAsync<RosterEntryResponse[]>(database, client, $"/api/teams/{workflow.Team.Id}/roster");
         Assert.Equal(workflow.Entries.OrderBy(entry => entry.Person.LastName, StringComparer.Ordinal)
             .ThenBy(entry => entry.Person.FirstName, StringComparer.Ordinal).ThenBy(entry => entry.Id), roster);
         // Exact list equality excludes staff, unrostered Players and the other Team's entry.
-        Assert.All(roster, entry => Assert.Contains(members, member => member.Id == entry.TeamMembershipId && member.TeamRole == "Player"));
+        Assert.All(roster, entry => Assert.Contains(members, member => member.Id == entry.TeamMembershipId && member.RoleAssignments.Any(a => a.TeamRole == "Player")));
     }
 
     private static async Task<T> CreateAsync<T>(TransactionalHttpDatabase database, HttpClient client, string route, object payload)
@@ -185,8 +187,16 @@ public sealed class MembershipRosterHttpPersistenceTests
         };
         Assert.NotEqual(Guid.Empty, id);
         Assert.Equal($"{route}/{id}", response.Headers.Location!.AbsolutePath);
-        Assert.Equal(resource, await GetAsync<T>(database, client, response.Headers.Location.ToString()));
+        var read = await GetAsync<T>(database, client, response.Headers.Location.ToString());
+        if (resource is MembershipResponse membership && read is MembershipResponse actual) AssertMember(membership, actual);
+        else Assert.Equal(resource, read);
         return resource;
+    }
+
+    private static void AssertMember(MembershipResponse expected, MembershipResponse actual)
+    {
+        Assert.Equal(expected with { RoleAssignments = actual.RoleAssignments }, actual);
+        Assert.Equal(expected.RoleAssignments.ToArray(), actual.RoleAssignments.ToArray());
     }
 
     private static async Task<T> GetAsync<T>(TransactionalHttpDatabase database, HttpClient client, string route)

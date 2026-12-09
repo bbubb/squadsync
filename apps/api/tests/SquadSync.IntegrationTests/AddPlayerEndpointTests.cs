@@ -85,7 +85,6 @@ public sealed class AddPlayerEndpointTests
     [Theory]
     [InlineData("team", 404)]
     [InlineData("person", 404)]
-    [InlineData("role", 409)]
     [InlineData("conflict", 409)]
     [InlineData("failure", 500)]
     public async Task ReferencesConflictsAndUnexpectedFailures_AreSafe(string failure, int status)
@@ -187,8 +186,8 @@ public sealed class AddPlayerEndpointTests
         public Task<bool> TeamExistsAsync(Guid team, CancellationToken token) => Task.FromResult(Failure != "team");
         public Task<Person?> GetPersonAsync(Guid person, CancellationToken token) => Task.FromResult(Failure == "person" ? null : Person);
         public Task<TeamMembership?> GetMembershipAsync(Guid team, Guid person, CancellationToken token)
-            => Task.FromResult(Failure == "role" ? new TeamMembership(Guid.NewGuid(), person, team, TeamRole.Coach) : null);
-        public Task SaveAsync(Person? person, TeamMembership? membership, RosterEntry entry, CancellationToken token)
+            => Task.FromResult<TeamMembership?>(null);
+        public Task SaveAsync(Person? person, TeamMembership? membership, TeamRoleAssignment? assignment, RosterEntry entry, CancellationToken token)
         {
             if (Failure == "conflict") throw new AddPlayerConflictException(new Exception("private-detail"));
             if (Failure == "failure") throw new InvalidOperationException("private-detail");

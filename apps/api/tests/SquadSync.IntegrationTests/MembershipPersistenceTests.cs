@@ -1,3 +1,4 @@
+using static SquadSync.IntegrationTests.ParticipationFixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,7 +13,7 @@ namespace SquadSync.IntegrationTests;
 public class MembershipPersistenceTests
 {
     [Fact]
-    public void MappingAndRegistration_PreserveExistingMembershipSchema()
+    public void MappingAndRegistration_UseCurrentMembershipIndexAndRoleAssignments()
     {
         var services = new ServiceCollection().AddSquadSyncPersistence("Host=localhost;Database=unused");
         using var provider = services.BuildServiceProvider();
@@ -23,7 +24,7 @@ public class MembershipPersistenceTests
         var index = Assert.Single(entity.GetIndexes(), candidate => candidate.IsUnique);
         Assert.Equal(new[] { "PersonId", "TeamId" }, index.Properties.Select(property => property.Name));
         Assert.Equal("IX_TeamMemberships_PersonId_TeamId", index.GetDatabaseName());
-        Assert.Equal(typeof(string), entity.FindProperty("TeamRole")!.GetTypeMapping().Converter!.ProviderClrType);
+        Assert.Equal(typeof(string), context.Model.FindEntityType(typeof(TeamRoleAssignment))!.FindProperty("TeamRole")!.GetTypeMapping().Converter!.ProviderClrType);
         Assert.All(entity.GetForeignKeys(), key => Assert.Equal(DeleteBehavior.Restrict, key.DeleteBehavior));
     }
 
@@ -36,7 +37,7 @@ public class MembershipPersistenceTests
         var failure = DatabaseFailure(code, constraint);
         var interceptor = new FailingSave(failure);
         await using var context = CreateContext(interceptor);
-        var membership = new TeamMembership(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), TeamRole.Player);
+        var membership = MembershipWithRole(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), TeamRole.Player);
         var actual = await Assert.ThrowsAnyAsync<Exception>(() => new EfMembershipPersistence(context).AddAsync(membership));
         if (conflict) Assert.IsType<MembershipConflictException>(actual);
         else Assert.IsType<MembershipReferenceNotFoundException>(actual);
@@ -55,7 +56,7 @@ public class MembershipPersistenceTests
         var failure = DatabaseFailure(code, constraint);
         await using var context = CreateContext(new FailingSave(failure));
         Assert.Same(failure, await Assert.ThrowsAsync<DbUpdateException>(() => new EfMembershipPersistence(context)
-            .AddAsync(new TeamMembership(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), TeamRole.Player))));
+            .AddAsync(MembershipWithRole(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), TeamRole.Player))));
     }
 
     [Fact]
@@ -66,7 +67,7 @@ public class MembershipPersistenceTests
         var interceptor = new FailingSave(failure);
         await using var context = CreateContext(interceptor);
         Assert.Same(failure, await Assert.ThrowsAsync<OperationCanceledException>(() => new EfMembershipPersistence(context)
-            .AddAsync(new TeamMembership(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), TeamRole.Player), source.Token)));
+            .AddAsync(MembershipWithRole(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), TeamRole.Player), source.Token)));
         Assert.Equal(source.Token, interceptor.Token);
     }
 
@@ -79,7 +80,7 @@ public class MembershipPersistenceTests
         await using var context = new SquadSyncDbContext(new DbContextOptionsBuilder<SquadSyncDbContext>().UseNpgsql(connection).Options);
         var person = new Person(Guid.NewGuid(), "Alex", "Membership");
         var team = new Team(Guid.NewGuid(), "Membership Adapter Test");
-        var membership = new TeamMembership(Guid.NewGuid(), person.Id, team.Id, TeamRole.AssistantCoach);
+        var membership = MembershipWithRole(Guid.NewGuid(), person.Id, team.Id, TeamRole.AssistantCoach);
         await using (var transaction = await context.Database.BeginTransactionAsync())
         {
             context.People.Add(person);
@@ -88,14 +89,17 @@ public class MembershipPersistenceTests
             context.ChangeTracker.Clear();
             var adapter = new EfMembershipPersistence(context);
             await adapter.AddAsync(membership);
-            Assert.Equal(new MembershipDetails(membership.Id, team.Id,
-                new MembershipPerson(person.Id, "Alex", "Membership"), TeamRole.AssistantCoach),
-                await adapter.GetByIdAsync(team.Id, membership.Id));
+            var result = await adapter.GetByIdAsync(team.Id, membership.Id);
+            Assert.NotNull(result);
+            Assert.Equal(membership.Id, result.Id);
+            Assert.Equal(team.Id, result.TeamId);
+            Assert.Equal(new MembershipPerson(person.Id, "Alex", "Membership"), result.Person);
+            Assert.Equal(ReadRoles(membership).ToArray(), result.RoleAssignments.ToArray());
             Assert.Null(await adapter.GetByIdAsync(Guid.NewGuid(), membership.Id));
             Assert.Null(await adapter.GetByIdAsync(team.Id, Guid.NewGuid()));
             Assert.Empty(context.ChangeTracker.Entries());
             await Assert.ThrowsAsync<MembershipConflictException>(() => adapter.AddAsync(
-                new TeamMembership(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player)));
+                MembershipWithRole(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player)));
             await transaction.RollbackAsync();
         }
         context.ChangeTracker.Clear();
@@ -118,11 +122,11 @@ public class MembershipPersistenceTests
         var person3 = new Person(Guid.NewGuid(), "Alice", "Bravo");
         var person4 = new Person(Guid.NewGuid(), "Chris", "Delta");
         var person5 = new Person(Guid.NewGuid(), "Alex", "Delta");
-        var membership1 = new TeamMembership(Guid.Parse("a0000000-0000-0000-0000-000000000002"), person1.Id, teamA.Id, TeamRole.Player);
-        var membership2 = new TeamMembership(Guid.NewGuid(), person2.Id, teamA.Id, TeamRole.AssistantCoach);
-        var membership3 = new TeamMembership(Guid.NewGuid(), person3.Id, teamB.Id, TeamRole.Player);
-        var membership4 = new TeamMembership(Guid.Parse("a0000000-0000-0000-0000-000000000001"), person4.Id, teamA.Id, TeamRole.Player);
-        var membership5 = new TeamMembership(Guid.Parse("f0000000-0000-0000-0000-000000000001"), person5.Id, teamA.Id, TeamRole.Player);
+        var membership1 = MembershipWithRole(Guid.Parse("a0000000-0000-0000-0000-000000000002"), person1.Id, teamA.Id, TeamRole.Player);
+        var membership2 = MembershipWithRole(Guid.NewGuid(), person2.Id, teamA.Id, TeamRole.AssistantCoach);
+        var membership3 = MembershipWithRole(Guid.NewGuid(), person3.Id, teamB.Id, TeamRole.Player);
+        var membership4 = MembershipWithRole(Guid.Parse("a0000000-0000-0000-0000-000000000001"), person4.Id, teamA.Id, TeamRole.Player);
+        var membership5 = MembershipWithRole(Guid.Parse("f0000000-0000-0000-0000-000000000001"), person5.Id, teamA.Id, TeamRole.Player);
         await using (var transaction = await context.Database.BeginTransactionAsync())
         {
             context.People.AddRange(person1, person2, person3, person4, person5);
@@ -132,9 +136,9 @@ public class MembershipPersistenceTests
             context.ChangeTracker.Clear();
             var adapter = new EfMembershipPersistence(context);
             var teamAMemberships = await adapter.GetByTeamIdAsync(teamA.Id);
-            var expected = new MembershipDetails(membership2.Id, teamA.Id, new MembershipPerson(person2.Id, "Aaron", "Echo"), TeamRole.AssistantCoach);
             var actual = teamAMemberships.Single(m => m.Id == membership2.Id);
-            Assert.Equal(expected, actual);
+            Assert.Equal(new MembershipPerson(person2.Id, "Aaron", "Echo"), actual.Person);
+            Assert.Equal(ReadRoles(membership2).ToArray(), actual.RoleAssignments.ToArray());
             Assert.Equal(4, teamAMemberships.Count);
             Assert.Equal(new[] { membership5.Id, membership4.Id, membership1.Id, membership2.Id }, teamAMemberships.Select(m => m.Id));
             Assert.All(teamAMemberships, m => Assert.Equal(teamA.Id, m.TeamId));

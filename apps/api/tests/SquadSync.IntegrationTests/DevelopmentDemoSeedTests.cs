@@ -63,15 +63,15 @@ public class DevelopmentDemoSeedTests
             await seed.SeedAsync();
             db.ChangeTracker.Clear();
             var first = await RowCountsAsync(db);
-            var additions = demoExists ? new[] { 1, 0, 0, 0, 0 } : new[] { 2, 4, 4, 2, 2 };
+            var additions = demoExists ? new[] { 1, 0, 0, 0, 0, 0 } : new[] { 2, 4, 4, 4, 2, 2 };
             Assert.Equal(before.Zip(additions, (count, added) => count + added), first);
 
             var team = await db.Teams.SingleAsync(candidate => candidate.Name == "SquadSync Demo FC");
-            var memberships = await db.TeamMemberships.Where(candidate => candidate.TeamId == team.Id).ToListAsync();
+            var memberships = await db.TeamMemberships.Include(candidate => candidate.RoleAssignments).Where(candidate => candidate.TeamId == team.Id).ToListAsync();
             Assert.Equal(4, memberships.Count);
-            Assert.Single(memberships, membership => membership.TeamRole == TeamRole.Coach);
-            Assert.Single(memberships, membership => membership.TeamRole == TeamRole.Manager);
-            var players = memberships.Where(membership => membership.TeamRole == TeamRole.Player).ToArray();
+            Assert.Single(memberships, membership => membership.HasCurrentRole(TeamRole.Coach));
+            Assert.Single(memberships, membership => membership.HasCurrentRole(TeamRole.Manager));
+            var players = memberships.Where(membership => membership.HasCurrentRole(TeamRole.Player)).ToArray();
             Assert.Equal(2, players.Length);
             var personIds = memberships.Select(membership => membership.PersonId).ToArray();
             Assert.Equal(4, await db.People.CountAsync(person => personIds.Contains(person.Id) && person.LastName == "Demo"));
@@ -107,5 +107,5 @@ public class DevelopmentDemoSeedTests
 
     private static async Task<int[]> RowCountsAsync(SquadSyncDbContext db) =>
         [await db.Teams.CountAsync(), await db.People.CountAsync(), await db.TeamMemberships.CountAsync(),
-            await db.PlayerProfiles.CountAsync(), await db.RosterEntries.CountAsync()];
+            await db.TeamRoleAssignments.CountAsync(), await db.PlayerProfiles.CountAsync(), await db.RosterEntries.CountAsync()];
 }

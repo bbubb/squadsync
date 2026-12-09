@@ -133,10 +133,10 @@ public sealed class PlayerProfileHttpPersistenceTests
             foreach (var player in new[] { person, unprofiled })
             {
                 var member = await CreateAsync<MembershipResponse>(database, client, $"/api/teams/{team.Id}/memberships",
-                    new { personId = player.Id, teamRole = "Player" });
+                    new { personId = player.Id, teamRoles = new[] { "Player" } });
                 Assert.Equal(new MembershipPersonResponse(player.Id, player.FirstName, player.LastName), member.Person);
                 Assert.Equal(team.Id, member.TeamId);
-                Assert.Equal("Player", member.TeamRole);
+                Assert.Equal("Player", Assert.Single(member.RoleAssignments).TeamRole);
                 members.Add(member);
                 var entry = await CreateAsync<RosterEntryResponse>(database, client, $"/api/teams/{team.Id}/roster",
                     new { teamMembershipId = member.Id, jerseyNumber = "007", rosterStatus = "Active" });
@@ -176,9 +176,11 @@ public sealed class PlayerProfileHttpPersistenceTests
         Assert.False(await db.PlayerProfiles.AnyAsync(profile => profile.PersonId == unprofiled.Id));
         foreach (var (team, members, entries) in teams)
         {
-            Assert.Equal(members.OrderBy(member => member.Person.LastName, StringComparer.Ordinal)
-                .ThenBy(member => member.Person.FirstName, StringComparer.Ordinal).ThenBy(member => member.Id),
-                await GetAsync<MembershipResponse[]>(database, client, $"/api/teams/{team.Id}/memberships"));
+            var expectedMembers = members.OrderBy(member => member.Person.LastName, StringComparer.Ordinal)
+                .ThenBy(member => member.Person.FirstName, StringComparer.Ordinal).ThenBy(member => member.Id);
+            var actualMembers = await GetAsync<MembershipResponse[]>(database, client, $"/api/teams/{team.Id}/memberships");
+            Assert.Equal(expectedMembers.Select(member => member.Id), actualMembers.Select(member => member.Id));
+            Assert.Equivalent(members, actualMembers, strict: true);
             Assert.Equal(entries.OrderBy(entry => entry.Person.LastName, StringComparer.Ordinal)
                 .ThenBy(entry => entry.Person.FirstName, StringComparer.Ordinal).ThenBy(entry => entry.Id),
                 await GetAsync<RosterEntryResponse[]>(database, client, $"/api/teams/{team.Id}/roster"));
@@ -215,7 +217,9 @@ public sealed class PlayerProfileHttpPersistenceTests
         };
         Assert.Equal(expectedPath, location.AbsolutePath);
         if (resource is PlayerProfileResponse created) Assert.NotEqual(Guid.Empty, created.Id);
-        Assert.Equal(resource, await GetAsync<T>(database, client, location.ToString()));
+        var read = await GetAsync<T>(database, client, location.ToString());
+        if (resource is MembershipResponse) Assert.Equivalent(resource, read, strict: true);
+        else Assert.Equal(resource, read);
         return resource;
     }
 

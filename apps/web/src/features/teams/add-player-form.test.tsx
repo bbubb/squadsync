@@ -71,7 +71,15 @@ test("creates a new Person with one pending POST and refreshes roster, Members a
     }
     if (path.endsWith("/memberships")) {
       return Response.json(
-        committed ? [{ id: "member-1", teamRole: "Player", person: player.person }] : [],
+        committed
+          ? [
+              {
+                id: "member-1",
+                roleAssignments: [{ id: "assignment-1", teamRole: "Player" }],
+                person: player.person,
+              },
+            ]
+          : [],
       );
     }
     return Response.json(committed ? [player] : []);
@@ -245,7 +253,15 @@ test("a successful roster refresh after a lost write updates warm Members and Ov
     }
     if (new URL(request.url).pathname.endsWith("/memberships")) {
       return Response.json(
-        posts ? [{ id: "member-1", teamRole: "Player", person: player.person }] : [],
+        posts
+          ? [
+              {
+                id: "member-1",
+                roleAssignments: [{ id: "assignment-1", teamRole: "Player" }],
+                person: player.person,
+              },
+            ]
+          : [],
       );
     }
     if (posts && failRosterRefresh) return new Response(null, { status: 503 });

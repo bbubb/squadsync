@@ -50,13 +50,15 @@ public class PersonRenameMigrationTests
         Assert.Equal(original, await ReadRowsAsync(db, renamed: true));
         Assert.Equal(originalObjects, await ReadObjectIdentityAsync(db, schema));
         await AssertConstraintsAsync(db, renamed: true);
-        var membership = await db.TeamMemberships.SingleAsync();
+        var membershipPersonId = await db.Database.SqlQuery<Guid>(
+            $"""SELECT "PersonId" AS "Value" FROM "TeamMemberships" """).SingleAsync();
         var profile = await db.PlayerProfiles.SingleAsync();
         var person = await db.People.SingleAsync();
-        Assert.Equal(person.Id, membership.PersonId);
+        Assert.Equal(person.Id, membershipPersonId);
         Assert.Equal(person.Id, profile.PersonId);
         Assert.Equal(165.123456789m, profile.WeightPounds);
-        Assert.Equal("007", (await db.RosterEntries.SingleAsync()).JerseyNumber);
+        Assert.Equal("007", await db.Database.SqlQuery<string>(
+            $"""SELECT "JerseyNumber" AS "Value" FROM "RosterEntries" """).SingleAsync());
         db.ChangeTracker.Clear();
 
         await db.Database.ExecuteSqlRawAsync(migrator.GenerateScript(After, Before, MigrationsSqlGenerationOptions.NoTransactions));

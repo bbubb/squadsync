@@ -7,9 +7,10 @@ public interface IRosterPersistence
     Task<TeamMembership?> GetMembershipAsync(Guid membershipId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Persists the entry atomically. Throws RosterEntryConflictException when its ID or membership
-    /// already has a roster entry. Other persistence failures propagate unchanged.
-    /// Throws RosterMembershipNotFoundException when the referenced membership disappears before insertion.
+    /// Checks current membership and Player eligibility and inserts within the same write transaction.
+    /// Throws RosterEntryConflictException for a duplicate ID or current entry, RosterMembershipNotFoundException
+    /// for a missing or ended membership, or RosterMembershipNotPlayerException for no current Player assignment.
+    /// Other persistence failures propagate unchanged.
     /// </summary>
     Task AddEntryAsync(RosterEntry entry, CancellationToken cancellationToken = default);
 }
