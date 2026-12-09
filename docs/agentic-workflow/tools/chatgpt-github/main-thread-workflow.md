@@ -83,7 +83,7 @@ When reorientation is requested or a phase transition is being considered, the m
 3. Identify whether the next step is phase planning, sprint planning, issue execution, PR review, or closeout.
 4. If a new sprint is next, generate a sprint plan and ask for confirmation before branch execution.
 5. If the sprint is already confirmed, identify the next issue or PR to execute/review.
-6. Generate or update GitHub issues as needed after human approval.
+6. Generate or update GitHub issues as needed after human approval; organize and verify the Project board for a newly planned sprint before dispatch.
 7. Provide a focused branch-thread prompt for execution only after sprint/issue scope is confirmed.
 8. After branch work completes, review the closeout summary.
 9. Update roadmap/issues/docs if needed.
@@ -115,6 +115,8 @@ For each sprint, the main thread should define:
 - project board field suggestions
 
 The main thread may create GitHub issues directly when the scope is clear and the human owner has approved the sprint plan or issue creation.
+
+After the sprint plan is approved and its issues are created, organize and verify the existing GitHub Project board before implementation dispatch. Include the sprint tracker and scoped issues, assign the existing phase/sprint/status fields, and reflect dependencies without marking planned work ready. Use the supported GitHub interface or an authorized Codex CLI handoff when board access is unavailable; record completion or the access blocker in the sprint tracker. This is routine sprint preparation, not a separate recurring issue.
 
 Creating an agent-task issue is a drafting step. Before adding or retaining `agent-ready`, compare the completed issue with the current repository paths, source documents, architecture decisions, acceptance criteria, validation, and stop conditions. If an existing label is stale, surface it for correction before handoff.
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Active. Phases 0–3 and Phase 4 Sprints 10–11 are complete. Phase 4 Sprint 12 closes upon owner acceptance and merge of [PR #231](https://github.com/bbubb/squadsync/pull/231). Sprint 13 remains planning-only.
+Active. Phases 0–3 and Phase 4 Sprints 10–12 are complete. Sprint 13 detailed planning is underway; implementation is not yet authorized.
 
 ## Purpose
 
@@ -415,12 +415,12 @@ This index preserves the progression and points to the durable closeout records.
 | **Phase 3 · Sprint 9** | [#145](https://github.com/bbubb/squadsync/issues/145): Person-scoped PlayerProfile create/read/update and full cross-request database validation; Development-only API milestone complete (411 ordinary tests and 18 opt-in database tests reported at closeout). |
 | **Phase 4 · Sprint 10** | [#161](https://github.com/bbubb/squadsync/issues/161): Next.js web foundation, typed OpenAPI client, TanStack Query and working local Team selection. |
 | **Phase 4 · Sprint 11** | [#181](https://github.com/bbubb/squadsync/issues/181): Team creation, selected-Team overview, and read-only player Roster and Team Members screens, validated locally. |
-| **Phase 4 · Sprint 12** | [#207](https://github.com/bbubb/squadsync/issues/207). Development-only Person lookup, atomic Add Player from the Team Roster, and Team-scoped player detail links. Closeout takes effect upon owner acceptance and merge of PR #231. |
+| **Phase 4 · Sprint 12** | [#207](https://github.com/bbubb/squadsync/issues/207): Development-only Person lookup, atomic Add Player, Team-scoped player detail links and validated recovery; owner accepted and merged [PR #231](https://github.com/bbubb/squadsync/pull/231). |
 
 Implementation PRs, acceptance evidence, and relevant deferred decisions remain accessible through each linked sprint tracker.
 
 ## Current Next Step
 
-The owner completes the documented local acceptance check and merges [PR #231](https://github.com/bbubb/squadsync/pull/231) before finalizing [Sprint 12 tracker #207](https://github.com/bbubb/squadsync/issues/207).
+Complete [Sprint 13 planning #208](https://github.com/bbubb/squadsync/issues/208): resolve roster and membership lifecycle contracts, scope PlayerProfile and roster management, and evaluate the [delegated execution pilot #223](https://github.com/bbubb/squadsync/issues/223). Supervised execution remains the default unless a separate pilot grant is activated.
 
-After closeout, start the [Sprint 13 planning decisions](https://github.com/bbubb/squadsync/issues/208) with roster removal and the separate TeamMembership termination decision. Scope the PlayerProfile UI and remaining roster work through individual readiness reviews. Keep Sprint 13 planning-only until its work is approved and ready.
+After plan approval, create and review scoped issues, prepare the Project board per the [main-thread workflow](../agentic-workflow/tools/chatgpt-github/main-thread-workflow.md#sprint-planning-in-the-main-thread), and hand off to the dedicated Sprint 13 execution thread.
