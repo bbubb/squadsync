@@ -4,7 +4,9 @@
 
 This document defines how Codex CLI should open and summarize a draft pull request for completed work.
 
-After scoped implementation and available validation, Codex must push the issue-scoped branch and open a draft PR unless a documented stop condition prevents it. Failed, unavailable, or incomplete validation must be recorded honestly in the draft PR. Codex must not merge its own PR or close the related issue.
+For repository changes, after scoped implementation and available validation, Codex must push the issue-scoped branch and open a draft PR unless a documented stop condition prevents it. Failed, unavailable, or incomplete validation must be recorded honestly in the draft PR. Codex must not merge its own PR or close the related issue.
+
+For explicitly scoped metadata-only tasks with no file changes, report acceptance evidence in the issue for owner review per the [operational profile](operational-profile.md#sprint-preparation-and-metadata-only-tasks); do not manufacture an empty PR.
 
 ## PR Summary Requirements
 
