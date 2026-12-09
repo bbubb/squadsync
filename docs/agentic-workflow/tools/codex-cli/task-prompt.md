@@ -59,8 +59,8 @@ Instructions:
 - Do not introduce architecture changes without an approved ADR.
 - Update docs if behavior, architecture, workflow, or operating commands change.
 - Run available validation gates or document why they cannot be run.
-- Create an issue-scoped branch from `main`, push it, and open a draft PR after scoped implementation and available validation unless a documented stop condition prevents it.
-- Include PR notes that map changes and evidence to each acceptance criterion; document any validation limitation in the draft PR.
+- For repository changes, create an issue-scoped branch from `main`, push it, and open a draft PR after scoped implementation and available validation unless a documented stop condition prevents it. For explicitly scoped metadata-only tasks with no file changes, follow the operational profile and report verified evidence in the issue instead.
+- Map changes and evidence to each acceptance criterion in the applicable PR or metadata-only issue handoff; document validation limitations.
 - Do not merge the PR or close the issue.
 - Suggest follow-up issues instead of expanding scope.
 ```
