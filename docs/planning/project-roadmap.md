@@ -2,7 +2,7 @@
 
 ## Status
 
-Active. Phases 0–3 and Phase 4 Sprints 10–12 are complete. Sprint 13 detailed planning is underway; implementation is not yet authorized.
+Active. Phases 0–3 and Phase 4 Sprints 10–12 are complete. The Sprint 13 plan is approved. Product and pilot dispatch require owner acceptance of sprint preparation and individual issue readiness.
 
 ## Purpose
 
@@ -421,6 +421,6 @@ Implementation PRs, acceptance evidence, and relevant deferred decisions remain 
 
 ## Current Next Step
 
-Complete [Sprint 13 planning #208](https://github.com/bbubb/squadsync/issues/208): resolve roster and membership lifecycle contracts, scope PlayerProfile and roster management, and evaluate the [delegated execution pilot #223](https://github.com/bbubb/squadsync/issues/223). Supervised execution remains the default unless a separate pilot grant is activated.
+The owner approved [Sprint 13 planning #208](https://github.com/bbubb/squadsync/issues/208) and merged the [participation contract in PR #234](https://github.com/bbubb/squadsync/pull/234). Supervised execution remains the default. The [delegated execution pilot #223](https://github.com/bbubb/squadsync/issues/223) requires a separate activation grant.
 
-After plan approval and issue readiness review, hand off to the dedicated Sprint 13 execution thread. First dispatch [Codex sprint preparation #243](https://github.com/bbubb/squadsync/issues/243), including Project board organization and verification per the [main-thread workflow](../agentic-workflow/tools/chatgpt-github/main-thread-workflow.md#sprint-planning-in-the-main-thread). Accept preparation before product or pilot dispatch.
+Complete and obtain owner acceptance of [Codex sprint preparation #243](https://github.com/bbubb/squadsync/issues/243), including Project board organization and verification under the [main-thread workflow](../agentic-workflow/tools/chatgpt-github/main-thread-workflow.md#sprint-planning-in-the-main-thread). After acceptance, review individual readiness before product or pilot dispatch.
