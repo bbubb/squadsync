@@ -189,13 +189,24 @@ The future design must resolve claim verification, account/guardian delegation, 
 
 ## Roster lifecycle — Phase 4 direction
 
-**Status:** Roster maintenance is an approved [Sprint 13 objective](https://github.com/bbubb/squadsync/issues/208); removal and membership-termination contracts are not yet approved.
+**Status:** Sprint 13 target contract under the [ADR 0003 amendment](../adr/0003-use-explicit-membership-model.md#sprint-13-amendment--participation-and-role-assignments) and [#208](https://github.com/bbubb/squadsync/issues/208). The prior single-role sections and diagram describe the existing implementation until the transition is delivered. The following rules supersede conflicting cardinality/lifecycle rules for Sprint 13 implementation after approval and merge.
 
-- **Remove from roster:** Preserve the represented `Person` and optional `PlayerProfile`. Decide how to remove/re-add the `RosterEntry` before implementation.
-- **End TeamMembership:** This is a separate operation requiring explicit treatment of dependent roster data and future match history. Current restrictive foreign keys do not imply cascade deletion or a soft-delete policy.
-- **Join another Team:** Use the same `Person` with a separate TeamMembership and, when appropriate, RosterEntry. Do not duplicate their PlayerProfile or change other Team relationships.
+```text
+TeamMembership: Id, PersonId, TeamId, JoinedAtUtc, EndedAtUtc?
+TeamRoleAssignment: Id, TeamMembershipId, TeamRole, AssignedAtUtc, EndedAtUtc?
+RosterEntry: Id, TeamMembershipId, JerseyNumber?, RosterStatus, AddedAtUtc, RemovedAtUtc?
+```
 
-Person-level stewardship and verified claims are addressed above; global Person/Profile deletion and retention require separate decisions.
+- Current means the corresponding end timestamp is null. Use application-generated IDs and UTC instants (PostgreSQL timestamp with time zone); derive times from an injectable clock, not client-supplied dates. End timestamps cannot precede starts. New assignments/entries belong to current memberships; do not reopen ended records. Existing roster field validation and fixed TeamRole values are unchanged.
+- Keep restrictive FKs, including role assignments to membership. Use one-to-many historical relationships and partial unique indexes for current (PersonId, TeamId), current (TeamMembershipId, TeamRole), and current RosterEntry by TeamMembershipId. No lifetime uniqueness on these pairs.
+- A membership may intentionally have zero roles. A current roster entry requires a current membership and a current Player assignment. Current roster includes all existing roster statuses, not merely Active. End Player assignment and associated current roster entry together; roster removal alone leaves Player assignment and membership current. End membership, all current assignments and current roster entry together. Ending another role leaves roster and other roles unchanged. Protect current Owner from ordinary role or membership termination; no new mandatory or exclusive ownership invariant.
+- All ordinary reads, counts and writes resolve current records, except safe exact-ID termination retries. A current membership counts once regardless of assignments; roster counts are current entries across statuses. Retain same Person/Profile across changes and other Teams. Rejoining creates a new membership; reassigning/re-rostering creates a new assignment/entry ID as applicable.
+- Serialize related writes (including Add Player, standalone roster creation, role assignment/removal, membership termination and roster changes) on the membership boundary or prove equivalent concurrency control. Recheck eligibility inside the transaction; unique indexes alone cannot prevent cross-row lifecycle races. New membership races are constrained by current uniqueness. Map known conflicts safely; no unrelated exception masking or automatic retry of unconfirmed writes.
+- Use versioned migrations. Existing rows may be backfilled with a documented migration-time baseline (not actual historical join dates), preserving IDs and mapping existing role to an assignment. Reproducible fresh setup and seed required; an explicit local reset/reseed is acceptable, never automatic. Preserve existing applied migrations.
+
+**Phase 5 prerequisite:** Design match-specific participant selection/availability and lineup references from roster participation, retaining relevant event-time values where required. Later removal or rejoining must not silently erase saved match assignments; surface future lineup conflicts rather than silently changing them. Match-specific schema and finalization rules are not Sprint 13 deliverables.
+
+See the [HTTP contract](membership-roster-http-contract.md#sprint-13-participation-contract). Person-level stewardship and verified claims remain separate.
 
 ## Current Player Profile and Roster Implementation Contract
 

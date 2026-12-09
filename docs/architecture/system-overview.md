@@ -160,7 +160,7 @@ The initial persistence model should support:
 - Represented `Person` entities persisted in `People`, referenced by `PersonId` on memberships and player profiles (separate from future authentication/account identities; see [ADR 0006](../adr/0006-represented-person-identity-api-contract.md))
 - Teams
 - TeamMemberships
-- One constrained TeamRole value per TeamMembership
+- One constrained TeamRole value per TeamMembership in the initial implementation; Sprint 13 transitions to independent fixed role assignments and end-dated participation under the [ADR 0003 amendment](../adr/0003-use-explicit-membership-model.md#sprint-13-amendment--participation-and-role-assignments)
 - PlayerProfiles
 - RosterEntries attached to player TeamMemberships for team-context data such as jersey number and roster status
 - Matches

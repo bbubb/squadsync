@@ -38,6 +38,10 @@ Codex CLI must not:
 - invent new architecture without approval
 - auto-merge its own work
 
+## Sprint preparation and metadata-only tasks
+
+The first Codex task for a new approved sprint is its combined preparation issue, as defined in the [main-thread workflow](../chatgpt-github/main-thread-workflow.md#sprint-planning-in-the-main-thread). Verify issue readiness, use authorized GitHub CLI access to organize the existing Project board, audit previous closure/docs and reconcile authorized metadata; read back the actual board state and record evidence in the issue/tracker. Do not change permissions, board schema, unrelated items or approved scope. Stop on access or readiness blockers. For explicitly scoped metadata-only tasks, no branch or PR is needed when no repository files change; report acceptance evidence in the issue for owner review and closure. If approved repository changes are required, the normal branch, validation and draft PR rules apply. No empty PRs or self-closure; the owner accepts preparation before other dispatch.
+
 ## Windows Sandbox and Git
 
 Use the normal workspace-write sandbox with on-request approvals. If routine Git metadata operations or authenticated Git transport are blocked by the Windows sandbox, use Codex's supported approval/escalation mechanism for the understood operation. Session-scoped approval for repeated related Git actions is acceptable when their purpose and scope are clear. Do not make persistent Git configuration changes, alter ACLs, add credential workarounds, or rely on manual host-shell execution as the normal workflow. Full Access is not a normal SquadSync setting.
@@ -77,7 +81,7 @@ Behavior changes should normally define or update tests before or alongside impl
 
 ## Completion Standard
 
-A Codex CLI task is complete when:
+A Codex CLI implementation task is complete when (see the scoped metadata-only exception above):
 
 - work began only after Git state was verified and the issue-scoped branch was active before file edits
 - issue acceptance criteria are addressed

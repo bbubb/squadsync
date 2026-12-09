@@ -423,4 +423,4 @@ Implementation PRs, acceptance evidence, and relevant deferred decisions remain 
 
 Complete [Sprint 13 planning #208](https://github.com/bbubb/squadsync/issues/208): resolve roster and membership lifecycle contracts, scope PlayerProfile and roster management, and evaluate the [delegated execution pilot #223](https://github.com/bbubb/squadsync/issues/223). Supervised execution remains the default unless a separate pilot grant is activated.
 
-After plan approval, create and review scoped issues, prepare the Project board per the [main-thread workflow](../agentic-workflow/tools/chatgpt-github/main-thread-workflow.md#sprint-planning-in-the-main-thread), and hand off to the dedicated Sprint 13 execution thread.
+After plan approval and issue readiness review, hand off to the dedicated Sprint 13 execution thread. First dispatch [Codex sprint preparation #243](https://github.com/bbubb/squadsync/issues/243), including Project board organization and verification per the [main-thread workflow](../agentic-workflow/tools/chatgpt-github/main-thread-workflow.md#sprint-planning-in-the-main-thread). Accept preparation before product or pilot dispatch.
