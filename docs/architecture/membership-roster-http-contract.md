@@ -106,6 +106,46 @@ Existing migration and entity relationships remain unchanged. Normal unit/HTTP t
 
 This contract preserves the currently accepted MVP model and does not introduce authentication, permission administration, additional membership roles, or roster editing. Changes to those concerns require separate, human-approved scope and design decisions. Anonymous management endpoints remain restricted to trusted Development environments.
 
+## Sprint 13 participation contract
+
+**Status:** Target contract for [#208](https://github.com/bbubb/squadsync/issues/208), subject to owner approval and merge of the architecture amendment PR. Earlier Sprint 8 sections describe the pre-transition implementation. This section supersedes their conflicting behavior and the Sprint 12 Add Player non-Player-membership conflict from [#215](https://github.com/bbubb/squadsync/issues/215); all other request validation and response conventions remain unless stated here.
+
+### Membership and role routes
+
+All paths are relative to /api; every nested identifier is a GUID scoped to the route Team and membership. Keep fixed canonical enum strings.
+
+| Method | Path | Success |
+| --- | --- | --- |
+| POST | /teams/{teamId}/memberships | 201 with current membership and existing individual GET Location |
+| GET | /teams/{teamId}/memberships[/{membershipId}] | 200 current membership(s) |
+| POST | /teams/{teamId}/memberships/{membershipId}/roles | 200 updated membership (assign one role command) |
+| DELETE | /teams/{teamId}/memberships/{membershipId}/roles/{roleAssignmentId} | 204 end that assignment |
+| DELETE | /teams/{teamId}/memberships/{membershipId} | 204 end membership and dependents |
+
+Membership creation request: `{"personId":"<guid>","teamRoles":["Coach","Player"]}`. Require the array; empty is an intentional zero-role membership; null/missing/duplicate/unknown values are 400. Creation and initial assignments commit atomically. Response replaces scalar teamRole with `"roleAssignments":[{"id":"<guid>","teamRole":"Coach"}]` (current assignments only, empty array if none); retain id, teamId, person projection. Order assignments consistently by canonical role order for display only, not authority; membership ordering unchanged. Assignment command request is `{"teamRole":"Player"}`; already-current assignment is 409. Explicit Owner recording in trusted Development is not ownership transfer or authorization. Ordinary removal of Owner or membership with current Owner returns 409; no mandatory/sole-owner constraint.
+
+Role termination identifies the assignment ID, not its enum, so a retry cannot terminate a subsequently assigned role. End Player role and current roster entry atomically; ending other roles preserves roster. Ending membership ends all current assignments and roster entry atomically. Zero roles is valid before or after assignment/removal. No implicit Viewer or role inheritance.
+
+### Roster routes and Add Player
+
+Existing GET/POST roster routes and roster response shape remain; all return only current entries with current eligible membership/Player assignment. Standalone POST requires existing current Player assignment. Existing Add Player `POST /teams/{teamId}/roster/players` retains the accepted two Person variants and 201/Location. It now atomically creates/reuses current membership, creates Player assignment if absent, and creates current roster entry. Other assignments are preserved. Current roster entry conflict remains 409. Former membership/assignment/entry does not block rejoining; new IDs distinguish periods. No automatic PlayerProfile.
+
+| Method | Path | Success |
+| --- | --- | --- |
+| PUT | /teams/{teamId}/roster/{rosterEntryId} | 200 updated roster representation, stable ID |
+| DELETE | /teams/{teamId}/roster/{rosterEntryId} | 204 end roster entry only |
+
+PUT requires both jerseyNumber (nullable) and canonical rosterStatus, with existing validation; no upsert. Only current entry can be edited; last successful edit wins, with no resurrection of ended entries. DELETE leaves membership and assignments current. Roster-only re-add uses current membership and a new entry. No bulk removal.
+
+### Errors, consistency and validation
+
+- 400 ValidationProblemDetails for malformed/empty IDs, malformed requests, invalid role/jersey/status. 404 for missing Team, Person or nested resource or wrong scope; GET/PUT and assignment creation require current parent/resource. Exact scoped DELETE of an already-ended retained ID returns 204 without changing its original end timestamp or any successor record. Unknown/wrong-scope IDs remain 404. 409 for protected Owner, ineligible current standalone roster creation, duplicate current membership/assignment/roster or known concurrency conflict.
+- Apply the [domain lifecycle rules](domain-model.md#roster-lifecycle--phase-4-direction) including safe serialization of related writes and transaction rollback. Use one consistent UTC operation instant for dependent transitions. Test races against real PostgreSQL, including Add Player/role assignment versus ending membership and roster creation versus ending Player. Preserve other Teams, historical rows, Person/Profile. Retain standard safe ProblemDetails/cancellation behavior.
+- Extend Development CORS to PUT and DELETE only as needed (including existing PlayerProfile PUT); preserve exact loopback origin/headers and non-Development route absence. OpenAPI describes actual request/response requirements; regenerate typed client and update existing Members rendering and Add Player consumers in the contract-transition slice so main stays functional.
+- UI keeps membership counts distinct from roster counts; show zero-role membership explicitly. Separate role removal, roster removal and membership termination with clear consequences, confirmation where destructive to current participation, no blind mutation retries, cache reconciliation on unknown outcomes, and correct scoped cache refresh. Profile remains Person-scoped and explicitly created/edited under its existing contract.
+
+No historical collection endpoint, match schema or production authorization is introduced.
+
 ## References
 
 - [Sprint 8 tracker](https://github.com/bbubb/squadsync/issues/129)
