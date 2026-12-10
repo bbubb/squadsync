@@ -2,7 +2,7 @@ using SquadSync.Domain;
 
 namespace SquadSync.Application.Rosters;
 
-public sealed class AddPlayerToRoster(IRosterPersistence persistence)
+public sealed class AddPlayerToRoster(IRosterPersistence persistence, TimeProvider clock)
 {
     public async Task<RosterEntry> ExecuteAsync(
         Guid rosterEntryId,
@@ -35,12 +35,12 @@ public sealed class AddPlayerToRoster(IRosterPersistence persistence)
         if (teamId.HasValue && membership.TeamId != teamId.Value)
             throw new RosterMembershipNotFoundException(teamMembershipId);
 
-        if (membership.TeamRole != TeamRole.Player)
+        if (!membership.HasCurrentRole(TeamRole.Player))
         {
-            throw new RosterMembershipNotPlayerException(teamMembershipId, membership.TeamRole);
+            throw new RosterMembershipNotPlayerException(teamMembershipId);
         }
 
-        var entry = new RosterEntry(rosterEntryId, membership.Id, jerseyNumber, rosterStatus);
+        var entry = new RosterEntry(rosterEntryId, membership.Id, jerseyNumber, rosterStatus, clock.GetUtcNow());
         await persistence.AddEntryAsync(entry, cancellationToken);
         return entry;
     }

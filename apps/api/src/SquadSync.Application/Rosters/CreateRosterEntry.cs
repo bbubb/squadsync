@@ -3,7 +3,7 @@ using SquadSync.Domain;
 
 namespace SquadSync.Application.Rosters;
 
-public sealed class CreateRosterEntry(AddPlayerToRoster addPlayer, IMembershipPersistence memberships)
+public sealed class CreateRosterEntry(AddPlayerToRoster addPlayer, IMembershipPersistence memberships, TimeProvider clock)
 {
     public async Task<RosterDetails> ExecuteAsync(Guid teamId, Guid teamMembershipId, string? jerseyNumber,
         RosterStatus rosterStatus, CancellationToken cancellationToken = default)
@@ -14,7 +14,7 @@ public sealed class CreateRosterEntry(AddPlayerToRoster addPlayer, IMembershipPe
         // Validate intrinsic values before any persistence access; Domain owns their rules.
         try
         {
-            _ = new RosterEntry(Guid.NewGuid(), teamMembershipId, jerseyNumber, rosterStatus);
+            _ = new RosterEntry(Guid.NewGuid(), teamMembershipId, jerseyNumber, rosterStatus, clock.GetUtcNow());
         }
         catch (ArgumentException exception) when (exception.ParamName is "teamMembershipId" or "jerseyNumber" or "rosterStatus")
         {

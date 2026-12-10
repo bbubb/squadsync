@@ -13,9 +13,11 @@ public interface IAddPlayerTransaction : IAsyncDisposable
 {
     Task<bool> TeamExistsAsync(Guid teamId, CancellationToken cancellationToken);
     Task<Person?> GetPersonAsync(Guid personId, CancellationToken cancellationToken);
+    // Locks the current membership and then loads its assignments within this transaction.
     Task<TeamMembership?> GetMembershipAsync(Guid teamId, Guid personId, CancellationToken cancellationToken);
     // Known uniqueness races throw AddPlayerConflictException; absent Person/Team references
     // throw their specific not-found exceptions. Unrelated failures and cancellation propagate.
-    Task SaveAsync(Person? newPerson, TeamMembership? newMembership, RosterEntry entry, CancellationToken cancellationToken);
+    Task SaveAsync(Person? newPerson, TeamMembership? newMembership, TeamRoleAssignment? newAssignment,
+        RosterEntry entry, CancellationToken cancellationToken);
     Task CommitAsync(CancellationToken cancellationToken);
 }

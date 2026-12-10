@@ -54,13 +54,13 @@ export function TeamOverview({ teamId }: { teamId: string }) {
       <Summary
         title="Roster entries"
         empty="No roster entries yet."
-        description="Total roster entries across all statuses."
+        description="Current roster entries across all statuses."
         query={roster}
       />
       <Summary
         title="Memberships"
         empty="No memberships yet."
-        description="Total Team memberships across all roles."
+        description="Current Team members, counted once each."
         query={memberships}
       />
     </div>

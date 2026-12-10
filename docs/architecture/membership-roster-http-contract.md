@@ -2,7 +2,7 @@
 
 ## Status
 
-**Acceptance gate: [Issue #131](https://github.com/bbubb/squadsync/issues/131) and its documentation PR.** While that PR is unmerged, this is a proposal. After human approval and merge, it is the accepted Sprint 8 contract until explicitly superseded. Implementation issues require separate readiness reviews.
+**Status:** The [Sprint 13 participation contract](#sprint-13-participation-contract) governs current membership and roster behavior. The Sprint 8 sections preserve the historical contract from [Issue #131](https://github.com/bbubb/squadsync/issues/131).
 
 ## Purpose and boundary
 
@@ -108,19 +108,19 @@ This contract preserves the currently accepted MVP model and does not introduce 
 
 ## Sprint 13 participation contract
 
-**Status:** Target contract for [#208](https://github.com/bbubb/squadsync/issues/208), subject to owner approval and merge of the architecture amendment PR. Earlier Sprint 8 sections describe the pre-transition implementation. This section supersedes their conflicting behavior and the Sprint 12 Add Player non-Player-membership conflict from [#215](https://github.com/bbubb/squadsync/issues/215); all other request validation and response conventions remain unless stated here.
+**Status:** [#235](https://github.com/bbubb/squadsync/issues/235) implements the membership and roster read/create transition, including connected Add Player. The role assignment, termination and roster edit routes are target contracts for subsequent issues under [#208](https://github.com/bbubb/squadsync/issues/208). Existing request validation and response conventions apply where this section gives no replacement.
 
 ### Membership and role routes
 
 All paths are relative to /api; every nested identifier is a GUID scoped to the route Team and membership. Keep fixed canonical enum strings.
 
-| Method | Path | Success |
-| --- | --- | --- |
-| POST | /teams/{teamId}/memberships | 201 with current membership and existing individual GET Location |
-| GET | /teams/{teamId}/memberships[/{membershipId}] | 200 current membership(s) |
-| POST | /teams/{teamId}/memberships/{membershipId}/roles | 200 updated membership (assign one role command) |
-| DELETE | /teams/{teamId}/memberships/{membershipId}/roles/{roleAssignmentId} | 204 end that assignment |
-| DELETE | /teams/{teamId}/memberships/{membershipId} | 204 end membership and dependents |
+| Method | Path | Success | Status |
+| --- | --- | --- | --- |
+| POST | /teams/{teamId}/memberships | 201 with current membership and existing individual GET Location | Implemented |
+| GET | /teams/{teamId}/memberships[/{membershipId}] | 200 current membership(s) | Implemented |
+| POST | /teams/{teamId}/memberships/{membershipId}/roles | 200 updated membership (assign one role command) | Planned |
+| DELETE | /teams/{teamId}/memberships/{membershipId}/roles/{roleAssignmentId} | 204 end that assignment | Planned |
+| DELETE | /teams/{teamId}/memberships/{membershipId} | 204 end membership and dependents | Planned |
 
 Membership creation request: `{"personId":"<guid>","teamRoles":["Coach","Player"]}`. Require the array; empty is an intentional zero-role membership; null/missing/duplicate/unknown values are 400. Creation and initial assignments commit atomically. Response replaces scalar teamRole with `"roleAssignments":[{"id":"<guid>","teamRole":"Coach"}]` (current assignments only, empty array if none); retain id, teamId, person projection. Order assignments consistently by canonical role order for display only, not authority; membership ordering unchanged. Assignment command request is `{"teamRole":"Player"}`; already-current assignment is 409. Explicit Owner recording in trusted Development is not ownership transfer or authorization. Ordinary removal of Owner or membership with current Owner returns 409; no mandatory/sole-owner constraint.
 
@@ -129,6 +129,8 @@ Role termination identifies the assignment ID, not its enum, so a retry cannot t
 ### Roster routes and Add Player
 
 Existing GET/POST roster routes and roster response shape remain; all return only current entries with current eligible membership/Player assignment. Standalone POST requires existing current Player assignment. Existing Add Player `POST /teams/{teamId}/roster/players` retains the accepted two Person variants and 201/Location. It now atomically creates/reuses current membership, creates Player assignment if absent, and creates current roster entry. Other assignments are preserved. Current roster entry conflict remains 409. Former membership/assignment/entry does not block rejoining; new IDs distinguish periods. No automatic PlayerProfile.
+
+Planned roster routes:
 
 | Method | Path | Success |
 | --- | --- | --- |

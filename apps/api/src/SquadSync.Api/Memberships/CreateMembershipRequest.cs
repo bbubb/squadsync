@@ -8,7 +8,5 @@ public sealed class CreateMembershipRequest
     public Guid? PersonId { get; init; }
 
     [Required]
-    [RegularExpression("^(Owner|Coach|AssistantCoach|Manager|Player|Viewer)$",
-        ErrorMessage = "A canonical team role name is required.")]
-    public string? TeamRole { get; init; }
+    public string[]? TeamRoles { get; init; }
 }

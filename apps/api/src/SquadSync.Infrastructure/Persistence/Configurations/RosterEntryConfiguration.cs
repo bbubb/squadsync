@@ -18,12 +18,18 @@ internal sealed class RosterEntryConfiguration : IEntityTypeConfiguration<Roster
         builder.Property(entry => entry.RosterStatus)
             .HasConversion<string>()
             .IsRequired();
+        builder.Property(entry => entry.AddedAtUtc);
+        builder.Property(entry => entry.RemovedAtUtc);
+        builder.ToTable(table => table.HasCheckConstraint("CK_RosterEntries_Period",
+            "\"RemovedAtUtc\" >= \"AddedAtUtc\""));
 
         builder.HasOne<TeamMembership>()
-            .WithOne()
-            .HasForeignKey<RosterEntry>(entry => entry.TeamMembershipId)
+            .WithMany()
+            .HasForeignKey(entry => entry.TeamMembershipId)
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(entry => entry.TeamMembershipId)
-            .IsUnique();
+            .IsUnique().HasFilter("\"RemovedAtUtc\" IS NULL")
+            .HasDatabaseName("IX_RosterEntries_CurrentTeamMembershipId");
+        builder.HasIndex(entry => entry.TeamMembershipId, "IX_RosterEntries_TeamMembershipId");
     }
 }

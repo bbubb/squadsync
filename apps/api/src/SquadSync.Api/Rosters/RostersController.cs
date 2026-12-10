@@ -60,10 +60,6 @@ public sealed class RostersController(CreateRosterEntry createRosterEntry, GetRo
         }
         catch (RosterTeamNotFoundException) { return NotFound(); }
         catch (AddPlayerPersonNotFoundException) { return NotFound(); }
-        catch (RosterMembershipNotPlayerException)
-        {
-            return Problem(statusCode: StatusCodes.Status409Conflict, title: "Only Player memberships may join the roster.");
-        }
         catch (AddPlayerConflictException)
         {
             return Problem(statusCode: StatusCodes.Status409Conflict, title: "The player could not be added because of a conflicting write.");
@@ -100,7 +96,7 @@ public sealed class RostersController(CreateRosterEntry createRosterEntry, GetRo
         }
         catch (RosterMembershipNotPlayerException)
         {
-            return Problem(statusCode: StatusCodes.Status409Conflict, title: "Only Player memberships may join the roster.");
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: "A current Player assignment is required.");
         }
         catch (RosterEntryConflictException)
         {

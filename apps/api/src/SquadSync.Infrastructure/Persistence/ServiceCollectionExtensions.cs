@@ -22,6 +22,7 @@ public static class ServiceCollectionExtensions
             }
         });
 
+        services.AddSingleton(TimeProvider.System);
         services.AddScoped<IPlayerProfilePersistence, EfPlayerProfilePersistence>();
         services.AddScoped<IAddPlayerPersistence, EfAddPlayerPersistence>();
         services.AddScoped<IRosterPersistence, EfRosterPersistence>();

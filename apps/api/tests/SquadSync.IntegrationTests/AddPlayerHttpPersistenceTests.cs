@@ -1,3 +1,4 @@
+using static SquadSync.IntegrationTests.ParticipationFixtures;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
@@ -24,8 +25,8 @@ public sealed class AddPlayerHttpPersistenceTests
             var existing = new Person(Guid.NewGuid(), "Existing", "Player");
             var unrostered = new Person(Guid.NewGuid(), "Unrostered", "Player");
             var staff = new Person(Guid.NewGuid(), "Existing", "Coach");
-            var membership = new TeamMembership(Guid.NewGuid(), unrostered.Id, team.Id, TeamRole.Player);
-            var staffMembership = new TeamMembership(Guid.NewGuid(), staff.Id, team.Id, TeamRole.Coach);
+            var membership = MembershipWithRole(Guid.NewGuid(), unrostered.Id, team.Id, TeamRole.Player);
+            var staffMembership = MembershipWithRole(Guid.NewGuid(), staff.Id, team.Id, TeamRole.Coach);
             db.Teams.Add(team);
             db.People.AddRange(existing, unrostered, staff);
             db.TeamMemberships.AddRange(membership, staffMembership);
@@ -49,7 +50,7 @@ public sealed class AddPlayerHttpPersistenceTests
             Assert.Equal(entry, await client.GetFromJsonAsync<RosterEntryResponse>(created.Headers.Location));
             Assert.Equal($"/api/teams/{team.Id}/roster/{entry.Id}", created.Headers.Location!.AbsolutePath);
 
-            foreach (var person in new[] { existing, unrostered })
+            foreach (var person in new[] { existing, unrostered, staff })
             {
                 var response = await client.PostAsJsonAsync(route, new { personId = person.Id, jerseyNumber = (string?)null, rosterStatus = "Reserved" });
                 Assert.Equal(HttpStatusCode.Created, response.StatusCode);
@@ -57,13 +58,14 @@ public sealed class AddPlayerHttpPersistenceTests
                 Assert.Equal(person.Id, result.Person.Id);
                 Assert.Null(result.JerseyNumber);
                 if (person == unrostered) Assert.Equal(membership.Id, result.TeamMembershipId);
+                if (person == staff) Assert.Equal(staffMembership.Id, result.TeamMembershipId);
                 Assert.Equal(result, await client.GetFromJsonAsync<RosterEntryResponse>(response.Headers.Location));
             }
             Assert.Equal(initialPeople + 1, await db.People.CountAsync());
             Assert.Equal(initialMemberships + 2, await db.TeamMemberships.CountAsync());
-            Assert.Equal(initialRoster + 3, await db.RosterEntries.CountAsync());
+            Assert.Equal(initialRoster + 4, await db.RosterEntries.CountAsync());
             Assert.Equal(profileCount, await db.PlayerProfiles.CountAsync());
-            Assert.Equal(3, await db.TeamMemberships.CountAsync(m => m.TeamId == team.Id && m.TeamRole == TeamRole.Player));
+            Assert.Equal(4, await db.TeamMemberships.CountAsync(m => m.TeamId == team.Id && m.RoleAssignments.Any(a => a.TeamRole == TeamRole.Player)));
             var beforeRejected = await TransactionalHttpDatabase.SnapshotAsync(db);
             foreach (var (target, body, expected) in new (Guid, object, HttpStatusCode)[]
             {
@@ -79,7 +81,8 @@ public sealed class AddPlayerHttpPersistenceTests
                 Assert.Equal("application/problem+json", response.Content.Headers.ContentType!.MediaType);
                 Assert.Equal(beforeRejected, await TransactionalHttpDatabase.SnapshotAsync(db));
             }
-            Assert.Equal(TeamRole.Coach, (await db.TeamMemberships.AsNoTracking().SingleAsync(m => m.Id == staffMembership.Id)).TeamRole);
+            Assert.Equal(new[] { TeamRole.Coach, TeamRole.Player }, (await db.TeamRoleAssignments.AsNoTracking()
+                .Where(a => a.TeamMembershipId == staffMembership.Id).Select(a => a.TeamRole).ToListAsync()).Order());
         });
         Assert.True(fixture.ContextIds.Distinct().Count() >= 10);
     }
@@ -130,13 +133,13 @@ public sealed class AddPlayerHttpPersistenceTests
             {
                 Assert.Null(await operation.GetMembershipAsync(team.Id, person.Id, default));
                 // Deterministically interleave a competing insert after the stale read.
-                var competing = new TeamMembership(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player);
+                var competing = MembershipWithRole(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player);
                 db.TeamMemberships.Add(competing);
                 await db.SaveChangesAsync();
                 db.ChangeTracker.Clear();
-                var attempted = new TeamMembership(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player);
+                var attempted = MembershipWithRole(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player);
                 var failure = await Assert.ThrowsAsync<AddPlayerConflictException>(() => operation.SaveAsync(
-                    null, attempted, new RosterEntry(Guid.NewGuid(), attempted.Id, null, RosterStatus.Active), default));
+                    null, attempted, Assert.Single(attempted.RoleAssignments), new RosterEntry(Guid.NewGuid(), attempted.Id, null, RosterStatus.Active, DateTimeOffset.UnixEpoch), default));
                 Assert.IsType<DbUpdateException>(failure.InnerException);
             }
             Assert.Equal(before, await TransactionalHttpDatabase.SnapshotAsync(db));
@@ -158,7 +161,10 @@ public sealed class AddPlayerHttpPersistenceTests
             var membership = await db.TeamMemberships.AsNoTracking().SingleAsync(m => m.Id == entry.TeamMembershipId, cancellationToken);
             SawPersistedPersonAndMembership = await db.People.AnyAsync(p => p.Id == membership.PersonId, cancellationToken);
             await db.Database.ExecuteSqlInterpolatedAsync(
-                $"""INSERT INTO "RosterEntries" ("Id", "TeamMembershipId", "JerseyNumber", "RosterStatus") VALUES ({entry.Id}, {entry.TeamMembershipId}, NULL, 'Active')""",
+                $"""
+                INSERT INTO "RosterEntries" ("Id", "TeamMembershipId", "JerseyNumber", "RosterStatus", "AddedAtUtc")
+                VALUES ({entry.Id}, {entry.TeamMembershipId}, NULL, 'Active', {entry.AddedAtUtc})
+                """,
                 cancellationToken);
             return result;
         }

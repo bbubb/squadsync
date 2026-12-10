@@ -26,7 +26,7 @@ public sealed class TransactionalHttpDatabaseCollection;
 internal sealed class TransactionalHttpDatabase
 {
     private static readonly string[] Tables =
-        ["People", "Teams", "TeamMemberships", "PlayerProfiles", "RosterEntries", "__EFMigrationsHistory"];
+        ["People", "Teams", "TeamMemberships", "TeamRoleAssignments", "PlayerProfiles", "RosterEntries", "__EFMigrationsHistory"];
 
     internal ConcurrentQueue<Guid> ContextIds { get; } = new();
 
@@ -54,7 +54,7 @@ internal sealed class TransactionalHttpDatabase
             // Fail promptly rather than waiting on an active developer write. Never change rows.
             await ExecuteAsync(connection, transaction, "SET LOCAL lock_timeout = '5s'");
             await ExecuteAsync(connection, transaction,
-                """LOCK TABLE public."People", public."Teams", public."TeamMemberships", public."PlayerProfiles", public."RosterEntries", public."__EFMigrationsHistory" IN SHARE ROW EXCLUSIVE MODE""");
+                """LOCK TABLE public."People", public."Teams", public."TeamMemberships", public."TeamRoleAssignments", public."PlayerProfiles", public."RosterEntries", public."__EFMigrationsHistory" IN SHARE ROW EXCLUSIVE MODE""");
             before = await SnapshotAsync(connection, transaction);
             Assert.Equal(before, await SnapshotAsync(observer));
 
@@ -116,7 +116,8 @@ internal sealed class TransactionalHttpDatabase
             "20261002142123_InitialUserTeam",
             "20261002205354_AddTeamMembership",
             "20261003212713_AddPlayerProfileAndRosterEntry",
-            "20261009150000_RenameUserToPerson"
+            "20261009150000_RenameUserToPerson",
+            "20261209175507_RetainTeamParticipation"
         ];
         Assert.Equal(expectedMigrations, db.Database.GetMigrations().ToArray());
         Assert.Equal(expectedMigrations, (await db.Database.GetAppliedMigrationsAsync()).ToArray());

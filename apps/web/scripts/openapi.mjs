@@ -1,11 +1,13 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import openapiTS, { astToString } from "openapi-typescript";
-import { format } from "prettier";
+import { format, resolveConfig } from "prettier";
 import { getApiBaseUrl } from "../src/lib/api/base-url.ts";
 
 const snapshot = new URL("../openapi/squadsync.json", import.meta.url);
 const output = new URL("../src/lib/api/schema.d.ts", import.meta.url);
 const command = process.argv[2];
+const formatOptions = (await resolveConfig(fileURLToPath(output))) ?? {};
 
 if (command === "refresh") {
   const response = await fetch(`${getApiBaseUrl()}/swagger/v1/swagger.json`, {
@@ -26,7 +28,9 @@ if (command === "refresh") {
     throw new Error("Swagger Team collection differs from issue #166. Stop for owner review.");
   }
   await mkdir(new URL("../openapi/", import.meta.url), { recursive: true });
-  await writeFile(snapshot, await format(JSON.stringify(schema), { parser: "json" }));
+  // Keep the existing snapshot's line breaks before applying repository formatting.
+  const snapshotSource = await format(JSON.stringify(schema), { parser: "json" });
+  await writeFile(snapshot, await format(snapshotSource, { ...formatOptions, parser: "json" }));
   console.log(
     "Refreshed live Development Swagger. Review the snapshot diff before generating types.",
   );
@@ -44,7 +48,7 @@ if (command === "refresh") {
   const source = await format(
     "// Generated from openapi/squadsync.json; run pnpm api:generate. Do not edit.\n" +
       astToString(await openapiTS(schema)),
-    { parser: "typescript" },
+    { ...formatOptions, parser: "typescript" },
   );
   if (command === "generate") {
     await writeFile(output, source);

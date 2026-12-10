@@ -37,7 +37,7 @@ Players and parents may become future user types, but the first MVP centers on t
 ### Membership and Roles
 
 - Represent team participation through `TeamMembership` records
-- Sprint 13 target: one current membership per Person-Team pair, with independently assigned fixed Team roles (including zero roles); end-dated participation preserves previous records. See [ADR 0003 amendment](../adr/0003-use-explicit-membership-model.md#sprint-13-amendment--participation-and-role-assignments). The previous single-role implementation remains until the transition is delivered.
+- One current membership per Person-Team pair, with independent fixed Team roles including zero roles. End dates distinguish retained participation periods. See [ADR 0003 amendment](../adr/0003-use-explicit-membership-model.md#sprint-13-amendment--participation-and-role-assignments).
 - Keep authorization simple for the MVP
 
 Authentication/account identity is deferred and remains separate from represented `Person` people. `CoachProfile` and statistics models are also deferred. See the [domain model](../architecture/domain-model.md).

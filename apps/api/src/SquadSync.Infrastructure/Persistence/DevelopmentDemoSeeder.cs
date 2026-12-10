@@ -5,7 +5,7 @@ using SquadSync.Domain;
 namespace SquadSync.Infrastructure.Persistence;
 
 // Explicit bootstrap operation; never registered as a hosted service or invoked by ordinary startup.
-public sealed class DevelopmentDemoSeeder(SquadSyncDbContext dbContext, IRosterPersistence rosterPersistence)
+public sealed class DevelopmentDemoSeeder(SquadSyncDbContext dbContext, IRosterPersistence rosterPersistence, TimeProvider clock)
 {
     public async Task SeedAsync(CancellationToken cancellationToken = default)
     {
@@ -24,11 +24,25 @@ public sealed class DevelopmentDemoSeeder(SquadSyncDbContext dbContext, IRosterP
             new Person(Id(14), "Sam Player", "Demo")
         };
         var roles = new[] { TeamRole.Coach, TeamRole.Manager, TeamRole.Player, TeamRole.Player };
+        var now = clock.GetUtcNow();
         for (var index = 0; index < people.Length; index++)
         {
             await AddIfMissingAsync(people[index], people[index].Id, cancellationToken);
-            var membership = new TeamMembership(Id(21 + index), people[index].Id, team.Id, roles[index]);
-            await AddIfMissingAsync(membership, membership.Id, cancellationToken);
+            var membership = new TeamMembership(Id(21 + index), people[index].Id, team.Id, now);
+            var existing = await dbContext.TeamMemberships.FindAsync([membership.Id], cancellationToken);
+            if (existing is null)
+            {
+                membership.AssignRole(Id(51 + index), roles[index], now);
+                dbContext.TeamMemberships.Add(membership);
+            }
+            else
+            {
+                RequireMatchingData(existing, membership, nameof(TeamMembership.JoinedAtUtc));
+                var role = roles[index];
+                if (!await dbContext.TeamRoleAssignments.AnyAsync(assignment => assignment.TeamMembershipId == membership.Id &&
+                    assignment.TeamRole == role && assignment.EndedAtUtc == null, cancellationToken))
+                    throw new InvalidOperationException("An existing demo membership is missing its original current role.");
+            }
         }
 
         var profiles = new[]
@@ -43,23 +57,21 @@ public sealed class DevelopmentDemoSeeder(SquadSyncDbContext dbContext, IRosterP
 
         // Principals must exist in the database before Application loads the memberships.
         await dbContext.SaveChangesAsync(cancellationToken);
-        var addPlayer = new AddPlayerToRoster(rosterPersistence);
         var entries = new[]
         {
-            new RosterEntry(Id(41), Id(23), "007", RosterStatus.Active),
-            new RosterEntry(Id(42), Id(24), "12", RosterStatus.Reserved)
+            new RosterEntry(Id(41), Id(23), "007", RosterStatus.Active, now),
+            new RosterEntry(Id(42), Id(24), "12", RosterStatus.Reserved, now)
         };
         foreach (var entry in entries)
         {
             var existing = await dbContext.RosterEntries.FindAsync([entry.Id], cancellationToken);
             if (existing is null)
             {
-                await addPlayer.ExecuteAsync(entry.Id, entry.TeamMembershipId,
-                    entry.JerseyNumber, entry.RosterStatus, cancellationToken);
+                await rosterPersistence.AddEntryAsync(entry, cancellationToken);
             }
             else
             {
-                RequireMatchingData(existing, entry);
+                RequireMatchingData(existing, entry, nameof(RosterEntry.AddedAtUtc));
             }
         }
 
@@ -83,11 +95,13 @@ public sealed class DevelopmentDemoSeeder(SquadSyncDbContext dbContext, IRosterP
         }
     }
 
-    private void RequireMatchingData<TEntity>(TEntity existing, TEntity expected) where TEntity : class
+    private void RequireMatchingData<TEntity>(TEntity existing, TEntity expected, string? startProperty = null)
+        where TEntity : class
     {
         var actualValues = dbContext.Entry(existing).CurrentValues;
         var expectedValues = dbContext.Entry(expected).CurrentValues;
-        if (actualValues.Properties.Any(property => !Equals(actualValues[property], expectedValues[property])))
+        if (actualValues.Properties.Any(property => property.Name != startProperty &&
+            !Equals(actualValues[property], expectedValues[property])))
         {
             throw new InvalidOperationException(
                 $"Demo seed identifier conflicts with existing {typeof(TEntity).Name} data. No existing rows will be changed.");

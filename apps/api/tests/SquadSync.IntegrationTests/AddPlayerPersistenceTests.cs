@@ -1,3 +1,4 @@
+using static SquadSync.IntegrationTests.ParticipationFixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
@@ -21,7 +22,7 @@ public sealed class AddPlayerPersistenceTests
             (PostgresErrorCodes.UniqueViolation, "PK_TeamMemberships", typeof(AddPlayerConflictException)),
             (PostgresErrorCodes.UniqueViolation, "IX_TeamMemberships_PersonId_TeamId", typeof(AddPlayerConflictException)),
             (PostgresErrorCodes.UniqueViolation, "PK_RosterEntries", typeof(AddPlayerConflictException)),
-            (PostgresErrorCodes.UniqueViolation, "IX_RosterEntries_TeamMembershipId", typeof(AddPlayerConflictException)),
+            (PostgresErrorCodes.UniqueViolation, "IX_RosterEntries_CurrentTeamMembershipId", typeof(AddPlayerConflictException)),
             (PostgresErrorCodes.ForeignKeyViolation, "FK_TeamMemberships_People_PersonId", typeof(AddPlayerPersonNotFoundException)),
             (PostgresErrorCodes.ForeignKeyViolation, "FK_TeamMemberships_Teams_TeamId", typeof(RosterTeamNotFoundException)),
             (PostgresErrorCodes.ForeignKeyViolation, "FK_RosterEntries_TeamMemberships_TeamMembershipId", typeof(AddPlayerConflictException))
@@ -33,7 +34,7 @@ public sealed class AddPlayerPersistenceTests
                 var team = await SeedTeam(db);
                 var before = await TransactionalHttpDatabase.SnapshotAsync(db);
                 fault.Enabled = true;
-                var exception = await Record.ExceptionAsync(() => new AddPlayer(new EfAddPlayerPersistence(db))
+                var exception = await Record.ExceptionAsync(() => new AddPlayer(new EfAddPlayerPersistence(db), TimeProvider.System)
                     .ExecuteAsync(team.Id, null, new("Constraint", "Race"), "007", RosterStatus.Active));
                 Assert.IsType(expected, exception);
                 Assert.Equal(1, fault.Attempts);
@@ -60,14 +61,14 @@ public sealed class AddPlayerPersistenceTests
             {
                 var team = await SeedTeam(db);
                 var person = new Person(Guid.NewGuid(), "Existing", "Player");
-                var membership = new TeamMembership(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player);
+                var membership = MembershipWithRole(Guid.NewGuid(), person.Id, team.Id, TeamRole.Coach);
                 db.People.Add(person);
                 db.TeamMemberships.Add(membership);
                 await db.SaveChangesAsync();
                 db.ChangeTracker.Clear();
                 var before = await TransactionalHttpDatabase.SnapshotAsync(db);
                 fault.Enabled = true;
-                var exception = await Record.ExceptionAsync(() => new AddPlayer(new EfAddPlayerPersistence(db))
+                var exception = await Record.ExceptionAsync(() => new AddPlayer(new EfAddPlayerPersistence(db), TimeProvider.System)
                     .ExecuteAsync(team.Id, person.Id, null, null, RosterStatus.Suspended));
                 Assert.Same(failure, exception);
                 Assert.Equal(1, fault.Attempts);
@@ -91,10 +92,10 @@ public sealed class AddPlayerPersistenceTests
         await using (var transaction = await new EfAddPlayerPersistence(db).BeginAsync())
         {
             var team = await SeedTeam(db); // Test setup stays inside the operation's transaction.
-            var membership = new TeamMembership(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player);
+            var membership = MembershipWithRole(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player);
             fault.Enabled = true;
-            Assert.Same(fault.Failure, await Record.ExceptionAsync(() => transaction.SaveAsync(person, membership,
-                new RosterEntry(Guid.NewGuid(), membership.Id, null, RosterStatus.Active), default)));
+            Assert.Same(fault.Failure, await Record.ExceptionAsync(() => transaction.SaveAsync(person, membership, Assert.Single(membership.RoleAssignments),
+                new RosterEntry(Guid.NewGuid(), membership.Id, null, RosterStatus.Active, DateTimeOffset.UnixEpoch), default)));
             Assert.True(await db.People.AnyAsync(p => p.Id == person.Id));
             Assert.True(await db.TeamMemberships.AnyAsync(m => m.Id == membership.Id));
         }

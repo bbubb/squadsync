@@ -1,3 +1,4 @@
+using static SquadSync.UnitTests.ParticipationFixtures;
 using SquadSync.Application.Memberships;
 using SquadSync.Application.People;
 using SquadSync.Application.Teams;
@@ -19,39 +20,39 @@ public class MembershipUseCaseTests
     {
         var fake = new Persistence();
         using var source = new CancellationTokenSource();
-        var create = new CreateMembership(fake, fake, fake);
-        var first = await create.ExecuteAsync(fake.Team.Id, fake.Person.Id, role, source.Token);
+        var create = new CreateMembership(fake, fake, fake, TimeProvider.System);
+        var first = await create.ExecuteAsync(fake.Team.Id, fake.Person.Id, [role], source.Token);
         var otherReferences = new Persistence();
-        var second = await new CreateMembership(otherReferences, otherReferences, otherReferences)
-            .ExecuteAsync(otherReferences.Team.Id, otherReferences.Person.Id, role, source.Token);
+        var second = await new CreateMembership(otherReferences, otherReferences, otherReferences, TimeProvider.System)
+            .ExecuteAsync(otherReferences.Team.Id, otherReferences.Person.Id, [role], source.Token);
 
         Assert.NotEqual(Guid.Empty, first.Id);
         Assert.NotEqual(first.Id, second.Id);
         Assert.Equal(fake.Team.Id, first.TeamId);
         Assert.Equal(new MembershipPerson(fake.Person.Id, "Alex", "Player"), first.Person);
-        Assert.Equal(role, first.TeamRole);
+        Assert.Equal(role, Assert.Single(first.RoleAssignments).TeamRole);
         Assert.Equal(new[] { source.Token, source.Token, source.Token }, fake.Tokens);
         Assert.Single(fake.Saved);
         Assert.All(fake.Saved, entry =>
         {
             Assert.Equal(fake.Person.Id, entry.PersonId);
             Assert.Equal(fake.Team.Id, entry.TeamId);
-            Assert.Equal(role, entry.TeamRole);
+            Assert.Equal(role, Assert.Single(entry.RoleAssignments).TeamRole);
         });
     }
 
     [Theory]
     [InlineData("teamId")]
     [InlineData("personId")]
-    [InlineData("teamRole")]
+    [InlineData("teamRoles")]
     public async Task InvalidDomainInput_IsTranslatedBeforePersistence(string field)
     {
         var fake = new Persistence();
         var exception = await Assert.ThrowsAsync<MembershipValidationException>(() =>
-            new CreateMembership(fake, fake, fake).ExecuteAsync(
+            new CreateMembership(fake, fake, fake, TimeProvider.System).ExecuteAsync(
                 field == "teamId" ? Guid.Empty : fake.Team.Id,
                 field == "personId" ? Guid.Empty : fake.Person.Id,
-                field == "teamRole" ? (TeamRole)999 : TeamRole.Player));
+                [field == "teamRoles" ? (TeamRole)999 : TeamRole.Player]));
         Assert.Equal(field, exception.Field);
         Assert.Empty(fake.Tokens);
         Assert.Empty(fake.Saved);
@@ -64,9 +65,9 @@ public class MembershipUseCaseTests
     {
         var fake = new Persistence();
         await Assert.ThrowsAsync<MembershipReferenceNotFoundException>(() =>
-            new CreateMembership(fake, fake, fake).ExecuteAsync(
+            new CreateMembership(fake, fake, fake, TimeProvider.System).ExecuteAsync(
                 missingTeam ? Guid.NewGuid() : fake.Team.Id,
-                missingTeam ? fake.Person.Id : Guid.NewGuid(), TeamRole.Player));
+                missingTeam ? fake.Person.Id : Guid.NewGuid(), [TeamRole.Player]));
         Assert.Empty(fake.Saved);
     }
 
@@ -75,10 +76,13 @@ public class MembershipUseCaseTests
     {
         var fake = new Persistence();
         using var source = new CancellationTokenSource();
-        var created = await new CreateMembership(fake, fake, fake)
-            .ExecuteAsync(fake.Team.Id, fake.Person.Id, TeamRole.Player);
+        var created = await new CreateMembership(fake, fake, fake, TimeProvider.System)
+            .ExecuteAsync(fake.Team.Id, fake.Person.Id, [TeamRole.Player]);
         var get = new GetMembership(fake);
-        Assert.Equal(created, await get.ExecuteAsync(fake.Team.Id, created.Id, source.Token));
+        var result = await get.ExecuteAsync(fake.Team.Id, created.Id, source.Token);
+        Assert.Equal(created.Id, result!.Id);
+        Assert.Equal(created.Person, result.Person);
+        Assert.Equal(created.RoleAssignments.ToArray(), result.RoleAssignments.ToArray());
         Assert.Equal(source.Token, fake.Tokens.Last());
         Assert.Null(await get.ExecuteAsync(Guid.NewGuid(), created.Id));
         Assert.Null(await get.ExecuteAsync(fake.Team.Id, Guid.NewGuid()));
@@ -106,7 +110,7 @@ public class MembershipUseCaseTests
             fake.Failure = failure;
             var actual = await Assert.ThrowsAnyAsync<Exception>(() => stage == "get"
                 ? (Task)new GetMembership(fake).ExecuteAsync(fake.Team.Id, Guid.NewGuid())
-                : new CreateMembership(fake, fake, fake).ExecuteAsync(fake.Team.Id, fake.Person.Id, TeamRole.Player));
+                : new CreateMembership(fake, fake, fake, TimeProvider.System).ExecuteAsync(fake.Team.Id, fake.Person.Id, [TeamRole.Player]));
             Assert.Same(failure, actual);
         }
         Assert.Empty(fake.Saved);
@@ -118,8 +122,8 @@ public class MembershipUseCaseTests
         var fake = new Persistence();
         using var source = new CancellationTokenSource();
         source.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new CreateMembership(fake, fake, fake)
-            .ExecuteAsync(fake.Team.Id, fake.Person.Id, TeamRole.Player, source.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new CreateMembership(fake, fake, fake, TimeProvider.System)
+            .ExecuteAsync(fake.Team.Id, fake.Person.Id, [TeamRole.Player], source.Token));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new GetMembership(fake)
             .ExecuteAsync(fake.Team.Id, Guid.NewGuid(), source.Token));
         Assert.Empty(fake.Tokens);
@@ -154,7 +158,7 @@ public class MembershipUseCaseTests
             Visit("get", cancellationToken);
             var entry = Saved.SingleOrDefault(entry => entry.TeamId == teamId && entry.Id == membershipId);
             return Task.FromResult(entry is null ? null : new MembershipDetails(entry.Id, entry.TeamId,
-                new MembershipPerson(Person.Id, Person.FirstName, Person.LastName), entry.TeamRole));
+                new MembershipPerson(Person.Id, Person.FirstName, Person.LastName), ReadRoles(entry)));
         }
 
         Task<Team?> ITeamPersistence.GetByIdAsync(Guid id, CancellationToken cancellationToken)

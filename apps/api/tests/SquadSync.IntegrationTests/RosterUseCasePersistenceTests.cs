@@ -1,3 +1,4 @@
+using static SquadSync.IntegrationTests.ParticipationFixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SquadSync.Application.Rosters;
@@ -25,12 +26,12 @@ public class RosterUseCasePersistenceTests
             await using var scope = provider.CreateAsyncScope();
             var dbContext = scope.ServiceProvider.GetRequiredService<SquadSyncDbContext>();
             var persistence = scope.ServiceProvider.GetRequiredService<IRosterPersistence>();
-            var useCase = new AddPlayerToRoster(persistence);
+            var useCase = new AddPlayerToRoster(persistence, TimeProvider.System);
             var person = new Person(Guid.NewGuid(), "Roster", "UseCase");
             var otherPerson = new Person(Guid.NewGuid(), "Other", "Player");
             var team = new Team(Guid.NewGuid(), "Application Roster Validation");
-            var membership = new TeamMembership(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player);
-            var otherMembership = new TeamMembership(Guid.NewGuid(), otherPerson.Id, team.Id, TeamRole.Player);
+            var membership = MembershipWithRole(Guid.NewGuid(), person.Id, team.Id, TeamRole.Player);
+            var otherMembership = MembershipWithRole(Guid.NewGuid(), otherPerson.Id, team.Id, TeamRole.Player);
             var entryId = Guid.NewGuid();
             var conflictId = duplicateId ? entryId : Guid.NewGuid();
             var conflictMembershipId = duplicateId ? otherMembership.Id : membership.Id;

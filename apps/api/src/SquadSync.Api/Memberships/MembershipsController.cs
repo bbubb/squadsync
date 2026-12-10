@@ -18,20 +18,26 @@ public sealed class MembershipsController(CreateMembership createMembership, Get
     public async Task<ActionResult<MembershipResponse>> Create(
         Guid teamId, CreateMembershipRequest request, CancellationToken cancellationToken)
     {
-        // Enum.TryParse alone also accepts numeric and whitespace values.
-        if (!Enum.TryParse<TeamRole>(request.TeamRole, out var role) || role.ToString() != request.TeamRole)
+        var roles = new List<TeamRole>();
+        foreach (var name in request.TeamRoles!)
         {
-            ModelState.AddModelError("teamRole", "A canonical team role name is required.");
-            return ValidationProblem(ModelState);
+            if (!Enum.TryParse<TeamRole>(name, out var role) || !Enum.IsDefined(role) || role.ToString() != name)
+            {
+                ModelState.AddModelError("teamRoles", "Canonical team role names are required.");
+                return ValidationProblem(ModelState);
+            }
+            roles.Add(role);
         }
         try
         {
-            var membership = await createMembership.ExecuteAsync(teamId, request.PersonId!.Value, role, cancellationToken);
+            var membership = await createMembership.ExecuteAsync(teamId, request.PersonId!.Value, roles, cancellationToken);
             return CreatedAtAction(nameof(GetById), new { teamId, membershipId = membership.Id }, MembershipResponse.From(membership));
         }
         catch (MembershipValidationException exception)
         {
-            ModelState.AddModelError(exception.Field, "A non-empty identifier or valid team role is required.");
+            ModelState.AddModelError(exception.Field, exception.Field == "teamRoles"
+                ? "Team roles must be distinct canonical names."
+                : "A non-empty identifier is required.");
             return ValidationProblem(ModelState);
         }
         catch (MembershipReferenceNotFoundException)

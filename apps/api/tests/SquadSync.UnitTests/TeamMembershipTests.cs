@@ -1,3 +1,4 @@
+using static SquadSync.UnitTests.ParticipationFixtures;
 using SquadSync.Domain;
 using Xunit;
 
@@ -18,19 +19,19 @@ public class TeamMembershipTests
         var personId = Guid.NewGuid();
         var teamId = Guid.NewGuid();
 
-        var membership = new TeamMembership(id, personId, teamId, teamRole);
+        var membership = MembershipWithRole(id, personId, teamId, teamRole);
 
         Assert.Equal(id, membership.Id);
         Assert.Equal(personId, membership.PersonId);
         Assert.Equal(teamId, membership.TeamId);
-        Assert.Equal(teamRole, membership.TeamRole);
+        Assert.Equal(teamRole, Assert.Single(membership.RoleAssignments).TeamRole);
     }
 
     [Fact]
     public void Constructor_RejectsEmptyIdentifier()
     {
         var exception = Assert.Throws<ArgumentException>(() =>
-            new TeamMembership(Guid.Empty, Guid.NewGuid(), Guid.NewGuid(), TeamRole.Player));
+            MembershipWithRole(Guid.Empty, Guid.NewGuid(), Guid.NewGuid(), TeamRole.Player));
 
         Assert.Equal("id", exception.ParamName);
     }
@@ -39,7 +40,7 @@ public class TeamMembershipTests
     public void Constructor_RejectsEmptyPersonIdentifier()
     {
         var exception = Assert.Throws<ArgumentException>(() =>
-            new TeamMembership(Guid.NewGuid(), Guid.Empty, Guid.NewGuid(), TeamRole.Player));
+            MembershipWithRole(Guid.NewGuid(), Guid.Empty, Guid.NewGuid(), TeamRole.Player));
 
         Assert.Equal("personId", exception.ParamName);
     }
@@ -48,7 +49,7 @@ public class TeamMembershipTests
     public void Constructor_RejectsEmptyTeamIdentifier()
     {
         var exception = Assert.Throws<ArgumentException>(() =>
-            new TeamMembership(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, TeamRole.Player));
+            MembershipWithRole(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, TeamRole.Player));
 
         Assert.Equal("teamId", exception.ParamName);
     }
@@ -60,7 +61,7 @@ public class TeamMembershipTests
     public void Constructor_RejectsUndefinedRole(TeamRole teamRole)
     {
         var exception = Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new TeamMembership(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), teamRole));
+            MembershipWithRole(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), teamRole));
 
         Assert.Equal("teamRole", exception.ParamName);
     }

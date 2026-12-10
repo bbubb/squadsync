@@ -30,12 +30,16 @@ public sealed class EfAddPlayerPersistence(SquadSyncDbContext db) : IAddPlayerPe
         public Task<Person?> GetPersonAsync(Guid personId, CancellationToken cancellationToken)
             => db.People.AsNoTracking().SingleOrDefaultAsync(person => person.Id == personId, cancellationToken);
 
-        public Task<TeamMembership?> GetMembershipAsync(Guid teamId, Guid personId, CancellationToken cancellationToken)
-            => db.TeamMemberships.AsNoTracking().SingleOrDefaultAsync(
-                membership => membership.TeamId == teamId && membership.PersonId == personId, cancellationToken);
+        public async Task<TeamMembership?> GetMembershipAsync(Guid teamId, Guid personId, CancellationToken cancellationToken)
+        {
+            var membership = await ParticipationLock.ByPersonAsync(db, teamId, personId, cancellationToken);
+            return membership is null ? null : await db.TeamMemberships.AsNoTracking()
+                .Include(current => current.RoleAssignments.Where(assignment => assignment.EndedAtUtc == null))
+                .SingleAsync(current => current.Id == membership.Id, cancellationToken);
+        }
 
-        public async Task SaveAsync(Person? newPerson, TeamMembership? newMembership, RosterEntry entry,
-            CancellationToken cancellationToken)
+        public async Task SaveAsync(Person? newPerson, TeamMembership? newMembership, TeamRoleAssignment? newAssignment,
+            RosterEntry entry, CancellationToken cancellationToken)
         {
             try
             {
@@ -49,6 +53,11 @@ public sealed class EfAddPlayerPersistence(SquadSyncDbContext db) : IAddPlayerPe
                     db.TeamMemberships.Add(newMembership);
                     added.Add(newMembership);
                 }
+                if (newAssignment is not null)
+                {
+                    db.TeamRoleAssignments.Add(newAssignment);
+                    added.Add(newAssignment);
+                }
                 // Staged saves remain in one transaction. Roster failure must undo these rows too.
                 await db.SaveChangesAsync(cancellationToken);
                 db.RosterEntries.Add(entry);
@@ -59,7 +68,8 @@ public sealed class EfAddPlayerPersistence(SquadSyncDbContext db) : IAddPlayerPe
             {
                 SqlState: PostgresErrorCodes.UniqueViolation,
                 ConstraintName: "PK_People" or "PK_TeamMemberships" or "IX_TeamMemberships_PersonId_TeamId"
-                    or "PK_RosterEntries" or "IX_RosterEntries_TeamMembershipId"
+                    or "PK_TeamRoleAssignments" or "IX_TeamRoleAssignments_TeamMembershipId_TeamRole"
+                    or "PK_RosterEntries" or "IX_RosterEntries_CurrentTeamMembershipId"
             })
             {
                 throw new AddPlayerConflictException(exception);

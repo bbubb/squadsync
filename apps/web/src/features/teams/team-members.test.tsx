@@ -18,7 +18,7 @@ const memberships: components["schemas"]["MembershipResponse"][] = roles.map((te
   id: `membership-${index}`,
   teamId: teamA,
   person: { id: `person-${index}`, firstName: "Alex", lastName: "Rivera" },
-  teamRole,
+  roleAssignments: [{ id: `assignment-${index}`, teamRole }],
 }));
 
 afterEach(() => {
@@ -58,7 +58,7 @@ test("deep-linked members shows all roles and same-name people with working keyb
   expect(rows).toHaveLength(6);
   expect(within(list).getAllByRole("heading", { name: "Alex Rivera" })).toHaveLength(6);
   rows.forEach((row, index) => {
-    expect(within(row).getByText("Team role")).toBeVisible();
+    expect(within(row).getByText("Team roles")).toBeVisible();
     expect(within(row).getByText(labels[index])).toBeVisible();
   });
   expect(screen.getByText("People associated with this Team and their roles.")).toBeVisible();
@@ -95,8 +95,38 @@ test("reordering same-name memberships preserves each membership ID's row", () =
 });
 
 test("unrecognized role strings stay visible without being interpreted as permissions", () => {
-  render(<MembersList memberships={[{ ...memberships[0], teamRole: "FutureRole" }]} />);
+  render(
+    <MembersList
+      memberships={[
+        {
+          ...memberships[0],
+          roleAssignments: [{ id: "future-assignment", teamRole: "FutureRole" }],
+        },
+      ]}
+    />,
+  );
   expect(screen.getByText("FutureRole")).toBeVisible();
+});
+
+test("multiple roles stay in one membership row and zero roles have an explicit label", () => {
+  render(
+    <MembersList
+      memberships={[
+        {
+          ...memberships[0],
+          roleAssignments: [
+            { id: "coach-assignment", teamRole: "Coach" },
+            { id: "player-assignment", teamRole: "Player" },
+          ],
+        },
+        { ...memberships[1], roleAssignments: [] },
+      ]}
+    />,
+  );
+  const [multiple, roleless] = screen.getAllByRole("listitem");
+  expect(within(multiple).getByText("Coach")).toBeVisible();
+  expect(within(multiple).getByText("Player")).toBeVisible();
+  expect(within(roleless).getByText("No roles assigned")).toBeVisible();
 });
 
 test("loading, API failure and keyboard retry to empty stay distinct", async () => {

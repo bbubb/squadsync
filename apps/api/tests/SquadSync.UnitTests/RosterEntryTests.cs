@@ -14,7 +14,7 @@ public class RosterEntryTests
         var id = Guid.NewGuid();
         var membershipId = Guid.NewGuid();
 
-        var entry = new RosterEntry(id, membershipId, "00", rosterStatus);
+        var entry = new RosterEntry(id, membershipId, "00", rosterStatus, DateTimeOffset.UnixEpoch);
 
         Assert.Equal(id, entry.Id);
         Assert.Equal(membershipId, entry.TeamMembershipId);
@@ -26,7 +26,7 @@ public class RosterEntryTests
     public void Constructor_RejectsEmptyIdentifier()
     {
         var exception = Assert.Throws<ArgumentException>(() =>
-            new RosterEntry(Guid.Empty, Guid.NewGuid(), null, RosterStatus.Active));
+            new RosterEntry(Guid.Empty, Guid.NewGuid(), null, RosterStatus.Active, DateTimeOffset.UnixEpoch));
 
         Assert.Equal("id", exception.ParamName);
     }
@@ -35,7 +35,7 @@ public class RosterEntryTests
     public void Constructor_RejectsEmptyMembershipIdentifier()
     {
         var exception = Assert.Throws<ArgumentException>(() =>
-            new RosterEntry(Guid.NewGuid(), Guid.Empty, null, RosterStatus.Active));
+            new RosterEntry(Guid.NewGuid(), Guid.Empty, null, RosterStatus.Active, DateTimeOffset.UnixEpoch));
 
         Assert.Equal("teamMembershipId", exception.ParamName);
     }
@@ -47,7 +47,7 @@ public class RosterEntryTests
     public void Constructor_RejectsUndefinedStatus(RosterStatus rosterStatus)
     {
         var exception = Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new RosterEntry(Guid.NewGuid(), Guid.NewGuid(), null, rosterStatus));
+            new RosterEntry(Guid.NewGuid(), Guid.NewGuid(), null, rosterStatus, DateTimeOffset.UnixEpoch));
 
         Assert.Equal("rosterStatus", exception.ParamName);
     }
@@ -62,7 +62,7 @@ public class RosterEntryTests
     [InlineData("999")]
     public void Constructor_PreservesOptionalDigitLabel(string? jerseyNumber)
     {
-        var entry = new RosterEntry(Guid.NewGuid(), Guid.NewGuid(), jerseyNumber, RosterStatus.Active);
+        var entry = new RosterEntry(Guid.NewGuid(), Guid.NewGuid(), jerseyNumber, RosterStatus.Active, DateTimeOffset.UnixEpoch);
 
         Assert.Equal(jerseyNumber, entry.JerseyNumber);
     }
@@ -88,7 +88,7 @@ public class RosterEntryTests
     public void Constructor_RejectsInvalidJerseyNumber(string jerseyNumber)
     {
         var exception = Assert.Throws<ArgumentException>(() =>
-            new RosterEntry(Guid.NewGuid(), Guid.NewGuid(), jerseyNumber, RosterStatus.Active));
+            new RosterEntry(Guid.NewGuid(), Guid.NewGuid(), jerseyNumber, RosterStatus.Active, DateTimeOffset.UnixEpoch));
 
         Assert.Equal("jerseyNumber", exception.ParamName);
     }

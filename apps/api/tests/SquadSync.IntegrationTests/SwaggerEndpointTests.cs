@@ -8,7 +8,8 @@ namespace SquadSync.IntegrationTests;
 public sealed class SwaggerEndpointTests
 {
     [Theory]
-    [InlineData("MembershipResponse", new[] { "id", "person", "teamId", "teamRole" }, "MembershipPersonResponse")]
+    [InlineData("MembershipResponse", new[] { "id", "person", "roleAssignments", "teamId" }, "MembershipPersonResponse")]
+    [InlineData("MembershipRoleAssignmentResponse", new[] { "id", "teamRole" }, null)]
     [InlineData("MembershipPersonResponse", new[] { "firstName", "id", "lastName" }, null)]
     [InlineData("RosterEntryResponse", new[] { "id", "jerseyNumber", "person", "rosterStatus", "teamMembershipId" }, "RosterPersonResponse")]
     [InlineData("RosterPersonResponse", new[] { "firstName", "id", "lastName" }, null)]
@@ -34,6 +35,12 @@ public sealed class SwaggerEndpointTests
             if (propertyName == "person")
             {
                 Assert.Equal($"#/components/schemas/{personSchemaName}", property.GetProperty("$ref").GetString());
+            }
+            else if (propertyName == "roleAssignments")
+            {
+                Assert.Equal("array", property.GetProperty("type").GetString());
+                Assert.Equal("#/components/schemas/MembershipRoleAssignmentResponse",
+                    property.GetProperty("items").GetProperty("$ref").GetString());
             }
             else
             {

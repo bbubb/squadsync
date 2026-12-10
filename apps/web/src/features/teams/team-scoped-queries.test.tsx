@@ -17,7 +17,12 @@ const person = {
 };
 const membershipId = "5d2f687c-78fd-43e9-a0e2-ab7d73ed83ad";
 const memberships = [
-  { id: membershipId, teamId: teamA, person, teamRole: "Player" },
+  {
+    id: membershipId,
+    teamId: teamA,
+    person,
+    roleAssignments: [{ id: "assignment-1", teamRole: "Player" }],
+  },
 ] satisfies paths["/api/teams/{teamId}/memberships"]["get"]["responses"][200]["content"]["application/json"];
 const roster = [
   {
