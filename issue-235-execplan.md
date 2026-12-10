@@ -14,11 +14,15 @@ Preserve Team membership, role, and roster history while letting a Person partic
 - [x] 2026-12-09 Refresh live Development OpenAPI, regenerate the client and verify the existing web screens and recovery tests.
 - [x] 2026-12-09 Complete the browser/API/PostgreSQL smoke test and sync the current-state documentation.
 - [x] 2026-12-09 Record final gate counts and prepare the draft review evidence.
+- [x] Merge `origin/main` at `e95ed93` into the existing PR #251 branch.
+- [x] Move the Add Player clock read after membership resolution and add ordering and concurrent creation regressions.
+- [x] Rerun applicable gates and record evidence for the updated draft.
 
 ## Surprises & Discoveries
 
 - Targeted escalations were required for Git refs and Docker Desktop on Windows. The PostgreSQL fixture ran in a named container bound to loopback on port `55435`, with temporary storage and separate fresh and upgrade databases.
 - OpenAPI generation originally used Prettier defaults. The expanded role-array schema needed the repository's resolved Prettier settings so fresh generation and the format gate agree.
+- The review regression reproduced the clock read while membership resolution was pending. A membership returned after that wait could have a join time later than the attempted Player assignment and roster entry.
 
 ## Decision Log
 
@@ -28,10 +32,15 @@ Preserve Team membership, role, and roster history while letting a Person partic
 - Decision: Use a common PostgreSQL membership row lock for writes against an existing membership and recheck current eligibility after acquiring it. The partial Person–Team unique index arbitrates creation races.
   Rationale: Roles and roster entries are separate rows. Eligibility can change while a writer waits, so the eligibility check and write must share a transaction and membership lock.
   Date/Author: 2026-12-09 / Codex.
+- Decision: Read the Add Player operation clock once after transactional membership resolution. Use that instant for each new participation record.
+  Rationale: A request can wait for membership resolution while another transaction establishes participation. Roster input validation stays ahead of the transaction and uses the existing domain rules.
+  Date/Author: 2026-12-10 UTC / Codex.
 
 ## Outcomes & Retrospective
 
 The transition is implemented across the existing API routes and the web workspace. Browser validation used the loopback servers and disposable fixtures. Adding an existing coach reused the membership and displayed both assignments while increasing only the roster total. A committed Add Player POST with an intercepted response recovered through Refresh roster and updated both Members and Overview without a second POST.
+
+The review amendment preserves these workflows and verifies that simultaneous creation requests for the same Person and Team leave one current membership, one Player assignment and one roster entry.
 
 ## Context and Orientation
 
@@ -74,6 +83,8 @@ Keep previously applied migrations immutable. Rerun migrations and seeds only on
 - Frozen-lockfile install, format, lint, generated API comparison, typecheck, 109 web tests and the production build passed with Node `26.13.0` and pnpm `12.16.1`.
 - Browser smoke exercised Development Swagger, retrievable Locations, the allowed loopback CORS origin and a denied origin, Production 404 for the management and Swagger routes, and independent totals for a second Team.
 - Local Markdown path and heading links passed across the eight changed documents.
+- Review amendment on `origin/main` at `e95ed93`: API restore and build passed. The default run passed 537 tests with 32 opt-in cases skipped. After applying the migrations to a fresh disposable PostgreSQL database, all 575 tests passed and EF reported no pending model changes. The new race case holds both transactions after they observe the missing membership and verifies one succeeds while the other hits the current-membership unique index.
+- Review amendment web gates passed, including the pinned frozen install, format, lint, generated API comparison, typecheck, 109 tests and production build. The live Chrome smoke passed again, covering membership reuse, roleless display, counts, exact CORS, Production 404 and lost-response recovery.
 
 ## Interfaces and Dependencies
 

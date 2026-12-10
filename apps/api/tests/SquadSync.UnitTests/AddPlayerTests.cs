@@ -45,10 +45,39 @@ public sealed class AddPlayerTests
         Assert.Equal(store.Person.Id, store.Membership!.PersonId);
         Assert.Equal(team, store.Membership.TeamId);
         Assert.Equal(TeamRole.Player, Assert.Single(store.Membership.RoleAssignments).TeamRole);
+        Assert.Equal(store.Membership.JoinedAtUtc, store.Assignment!.AssignedAtUtc);
+        Assert.Equal(store.Membership.JoinedAtUtc, store.Entry!.AddedAtUtc);
         Assert.Equal(store.Membership.Id, result.TeamMembershipId);
         Assert.Equal("007", result.JerseyNumber);
         Assert.True(store.Committed);
         Assert.True(store.Disposed);
+    }
+
+    [Fact]
+    public async Task ReusedMembership_IsResolvedBeforeTimestampingNewRoleAndRosterEntry()
+    {
+        var initialTime = DateTimeOffset.UnixEpoch;
+        var clock = new TestClock { UtcNow = initialTime };
+        var person = new Person(Guid.NewGuid(), "Existing", "Coach");
+        var teamId = Guid.NewGuid();
+        var membership = new TeamMembership(Guid.NewGuid(), person.Id, teamId, initialTime.AddSeconds(1));
+        membership.AssignRole(Guid.NewGuid(), TeamRole.Coach, membership.JoinedAtUtc);
+        var lookup = new TaskCompletionSource<TeamMembership?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new Store { ExistingPerson = person, MembershipLookup = lookup.Task };
+
+        var operation = new AddPlayer(store, clock).ExecuteAsync(teamId, person.Id, null, null, RosterStatus.Active);
+        var readsWhileWaiting = clock.Reads;
+        var operationTime = initialTime.AddSeconds(2);
+        clock.UtcNow = operationTime;
+        lookup.SetResult(membership);
+        var result = await operation;
+
+        Assert.Equal(0, readsWhileWaiting);
+        Assert.Equal(1, clock.Reads);
+        Assert.Equal(membership.Id, result.TeamMembershipId);
+        Assert.Equal(operationTime, store.Assignment!.AssignedAtUtc);
+        Assert.Equal(operationTime, store.Entry!.AddedAtUtc);
+        Assert.True(store.Entry.AddedAtUtc >= membership.JoinedAtUtc);
     }
 
     [Theory]
@@ -128,19 +157,33 @@ public sealed class AddPlayerTests
         Assert.Equal(0, store.Begins);
     }
 
+    private sealed class TestClock : TimeProvider
+    {
+        public DateTimeOffset UtcNow { get; set; }
+        public int Reads { get; private set; }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            Reads++;
+            return UtcNow;
+        }
+    }
+
     private sealed class Store : IAddPlayerPersistence, IAddPlayerTransaction
     {
         public int Begins;
         public bool TeamExists = true, Committed, Disposed;
         public Person? ExistingPerson, Person;
         public TeamMembership? ExistingMembership, Membership;
+        public Task<TeamMembership?>? MembershipLookup;
         public RosterEntry? Entry;
         public TeamRoleAssignment? Assignment;
         public Exception? Failure;
         public Task<IAddPlayerTransaction> BeginAsync(CancellationToken cancellationToken) { Begins++; return Task.FromResult<IAddPlayerTransaction>(this); }
         public Task<bool> TeamExistsAsync(Guid id, CancellationToken token) => Task.FromResult(TeamExists);
         public Task<Person?> GetPersonAsync(Guid id, CancellationToken token) => Task.FromResult(ExistingPerson);
-        public Task<TeamMembership?> GetMembershipAsync(Guid team, Guid person, CancellationToken token) => Task.FromResult(ExistingMembership);
+        public Task<TeamMembership?> GetMembershipAsync(Guid team, Guid person, CancellationToken token)
+            => MembershipLookup ?? Task.FromResult(ExistingMembership);
         public Task SaveAsync(Person? person, TeamMembership? membership, TeamRoleAssignment? assignment, RosterEntry entry, CancellationToken token)
         {
             if (Failure is not null) throw Failure;

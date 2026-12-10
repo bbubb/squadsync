@@ -1,6 +1,8 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -16,9 +18,11 @@ namespace SquadSync.IntegrationTests;
 [Collection("Transactional HTTP database")]
 public sealed class ParticipationPersistenceTests
 {
-    [DatabaseFact]
+    [DatabaseTheory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait("Category", "Database")]
-    public async Task ConcurrentAddPlayer_UsesOneMembershipAndKeepsOnePlayerAssignmentAndEntry()
+    public async Task ConcurrentAddPlayer_UsesOneMembershipAndKeepsOnePlayerAssignmentAndEntry(bool hasCurrentMembership)
     {
         var connection = Environment.GetEnvironmentVariable("ConnectionStrings__SquadSync");
         Assert.False(string.IsNullOrWhiteSpace(connection));
@@ -34,23 +38,51 @@ public sealed class ParticipationPersistenceTests
             await setup.Database.ExecuteSqlRawAsync(setup.GetService<IMigrator>().GenerateScript());
             var team = new Team(Guid.NewGuid(), "Concurrent Add Player");
             var person = new Person(Guid.NewGuid(), "Racing", "Coach");
-            var membership = new TeamMembership(Guid.NewGuid(), person.Id, team.Id, DateTimeOffset.UnixEpoch);
-            var coach = membership.AssignRole(Guid.NewGuid(), TeamRole.Coach, membership.JoinedAtUtc);
-            setup.AddRange(team, person, membership);
+            setup.AddRange(team, person);
+            TeamRoleAssignment? coach = null;
+            if (hasCurrentMembership)
+            {
+                var existing = new TeamMembership(Guid.NewGuid(), person.Id, team.Id, DateTimeOffset.UnixEpoch);
+                coach = existing.AssignRole(Guid.NewGuid(), TeamRole.Coach, existing.JoinedAtUtc);
+                setup.TeamMemberships.Add(existing);
+            }
             await setup.SaveChangesAsync();
             setup.ChangeTracker.Clear();
 
+            var raceOptions = hasCurrentMembership ? options : new DbContextOptionsBuilder<SquadSyncDbContext>(options)
+                .AddInterceptors(new MissingMembershipBarrier()).Options;
             var results = await Task.WhenAll(AddAsync(), AddAsync());
-            Assert.IsType<AddPlayerConflictException>(Assert.Single(results, result => result is not null));
-            Assert.Equal(membership.Id, (await setup.TeamMemberships.SingleAsync()).Id);
-            Assert.Equal(membership.Id, (await setup.RosterEntries.SingleAsync()).TeamMembershipId);
+            var conflict = Assert.IsType<AddPlayerConflictException>(Assert.Single(results, result => result is not null));
+            var membership = Assert.Single(await setup.TeamMemberships.ToListAsync());
+            var entry = Assert.Single(await setup.RosterEntries.ToListAsync());
+            Assert.Equal(person.Id, membership.PersonId);
+            Assert.Equal(team.Id, membership.TeamId);
+            Assert.Null(membership.EndedAtUtc);
+            Assert.Equal(membership.Id, entry.TeamMembershipId);
             var roles = await setup.TeamRoleAssignments.ToArrayAsync();
-            Assert.Equal(coach.Id, Assert.Single(roles, role => role.TeamRole == TeamRole.Coach).Id);
-            Assert.Single(roles, role => role.TeamRole == TeamRole.Player);
+            var player = Assert.Single(roles, role => role.TeamRole == TeamRole.Player);
+            Assert.Equal(membership.Id, player.TeamMembershipId);
+            Assert.Equal(player.AssignedAtUtc, entry.AddedAtUtc);
+            Assert.True(player.AssignedAtUtc >= membership.JoinedAtUtc);
+            if (coach is not null)
+            {
+                Assert.Equal(coach.TeamMembershipId, membership.Id);
+                Assert.Equal(coach.Id, Assert.Single(roles, role => role.TeamRole == TeamRole.Coach).Id);
+                Assert.Equal(2, roles.Length);
+            }
+            else
+            {
+                Assert.Single(roles);
+                Assert.Equal(membership.JoinedAtUtc, player.AssignedAtUtc);
+                var insertError = Assert.IsType<DbUpdateException>(conflict.InnerException);
+                var postgres = Assert.IsType<PostgresException>(insertError.InnerException);
+                Assert.Equal(PostgresErrorCodes.UniqueViolation, postgres.SqlState);
+                Assert.Equal("IX_TeamMemberships_PersonId_TeamId", postgres.ConstraintName);
+            }
 
             async Task<Exception?> AddAsync()
             {
-                await using var db = new SquadSyncDbContext(options);
+                await using var db = new SquadSyncDbContext(raceOptions);
                 return await Record.ExceptionAsync(() => new AddPlayer(new EfAddPlayerPersistence(db), TimeProvider.System)
                     .ExecuteAsync(team.Id, person.Id, null, "007", RosterStatus.Active));
             }
@@ -60,6 +92,24 @@ public sealed class ParticipationPersistenceTests
             await setup.Database.ExecuteSqlRawAsync($"DROP SCHEMA {schema} CASCADE");
         }
 #pragma warning restore EF1002
+    }
+
+    private sealed class MissingMembershipBarrier : DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource bothRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int completedReads;
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command,
+            CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (!command.CommandText.Contains("FOR UPDATE", StringComparison.Ordinal)) return result;
+
+            // Both transactions must observe the missing row before either attempts to insert it.
+            Assert.False(result.HasRows);
+            if (Interlocked.Increment(ref completedReads) == 2) bothRead.SetResult();
+            await bothRead.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+            return result;
+        }
     }
 
     [DatabaseFact]

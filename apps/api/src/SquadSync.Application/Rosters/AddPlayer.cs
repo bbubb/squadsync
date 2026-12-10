@@ -10,7 +10,6 @@ public sealed class AddPlayer(IAddPlayerPersistence persistence, TimeProvider cl
         string? jerseyNumber, RosterStatus rosterStatus, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var now = clock.GetUtcNow();
         Person? person = null;
         try
         {
@@ -20,7 +19,7 @@ public sealed class AddPlayer(IAddPlayerPersistence persistence, TimeProvider cl
             if (personId == Guid.Empty) throw new ArgumentException("A non-empty ID is required.", nameof(personId));
             if (newPerson is not null)
                 person = new Person(Guid.NewGuid(), newPerson.FirstName, newPerson.LastName);
-            _ = new RosterEntry(Guid.NewGuid(), Guid.NewGuid(), jerseyNumber, rosterStatus, now);
+            RosterEntry.ValidateDetails(jerseyNumber, rosterStatus);
         }
         catch (ArgumentException exception)
         {
@@ -32,6 +31,8 @@ public sealed class AddPlayer(IAddPlayerPersistence persistence, TimeProvider cl
         person ??= await transaction.GetPersonAsync(personId!.Value, cancellationToken)
             ?? throw new AddPlayerPersonNotFoundException();
         var existing = await transaction.GetMembershipAsync(teamId, person.Id, cancellationToken);
+        // Membership resolution can wait on another transaction before returning the current period.
+        var now = clock.GetUtcNow();
         var membership = existing ?? new TeamMembership(Guid.NewGuid(), person.Id, teamId, now);
         var assignment = membership.HasCurrentRole(TeamRole.Player)
             ? null : membership.AssignRole(Guid.NewGuid(), TeamRole.Player, now);
